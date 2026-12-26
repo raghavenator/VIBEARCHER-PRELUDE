@@ -16,11 +16,17 @@ VA.game = (() => {
 
   // ---- View ----
   function resize() {
-    const cw = innerWidth, ch = innerHeight, bar = document.getElementById('bar');
+    const oldW = W, oldGy = gy, cw = innerWidth, ch = innerHeight, bar = document.getElementById('bar');
     dpr = Math.max(1, Math.min(2, devicePixelRatio || 1) * quality); W = cw < ch ? 1000 : 1600; scale = cw / W; H = ch / scale;
     cv.width = cw * dpr; cv.height = ch * dpr;
     const barH = (bar && bar.offsetHeight ? bar.offsetHeight : ch < 480 ? 62 : 92) / scale;
     gy = cw < ch ? Math.min(H - barH - 90, H * .72) : H - barH - 62;
+    // Rotating or resizing mid-battle: carry everything over to the new field
+    const kx = (W - WALL) / (oldW - WALL), dy = gy - oldGy, sp = (oldW < 1200) === (W < 1200) ? 1 : W < 1200 ? .6 : 1 / .6, mx = (x) => (x > WALL ? WALL + (x - WALL) * kx : x);
+    if (kx !== 1 || dy) {
+      for (const l of [G.enemies, G.arrows, G.stuck, G.parts, G.texts, G.clouds, G.wells, G.bolts, G.shots, G.dead, G.revive]) for (const o of l) { o.x = mx(o.x); if (o.y !== undefined) o.y += dy; if (o.x2 !== undefined) { o.x2 = mx(o.x2); o.y2 += dy; } if (o.land !== undefined) o.land += dy; if (o.ground !== undefined) o.ground += dy; }
+      for (const e of G.enemies) { e.spd *= sp; if (e.f.range) e.stop = mx(e.stop); }
+    }
     A.setRes(scale * dpr); bgKey = ''; cast = A.castle(Math.min(2, scale * dpr), 0);
   }
   const archer = () => ({ x: TX, y: gy - ARCH_H });
@@ -68,6 +74,12 @@ VA.game = (() => {
     if (d < 0) return -Math.PI / 4.3;
     return -Math.atan((v2 - Math.sqrt(d)) / (GRAV * dx));
   }
+  // Aim at a moving enemy: lead by the real flight time, and never past the spot where it stops
+  function aimAt(v, e) {
+    const a = archer(), ty = e.y - e.alt - e.f.h * .55, room = Math.max(0, e.x - e.stop); let tx = e.x, ang = 0;
+    for (let i = 0; i < 3; i++) { ang = solve(v, tx, ty); const T = (tx - a.x) / Math.max(60, v * Math.cos(ang)), fall = Math.abs(ty - a.y) / v; tx = e.x - Math.min(room, e.spd * (e.slow > 0 ? .45 : 1) * Math.max(T, fall)); }
+    return ang;
+  }
   const PULL = () => (VA.save.settings.scheme === 'pull' ? 125 : 190);
   function updateAim() {
     const s = VA.save.settings.scheme, a = archer(), b = BOWS[G.bow];
@@ -102,7 +114,7 @@ VA.game = (() => {
   function doShooting(dt) {
     const b = BOWS[G.bow], rate = b.rate * (1 + .08 * lvl('quick')); G.cd -= dt;
     let want = null;
-    if (G.mode === 'demo') { G.demoT = (G.demoT || 0) - dt; const e = G.enemies.find((q) => q.x < W - 60); if (e && G.demoT <= 0) { G.demoT = .32; G.ang = solve(b.speed, e.x - e.spd * .7, e.y - e.alt - e.f.h * .6); G.pull = 1; loose(G.ang, 1); } return; }
+    if (G.mode === 'demo') { G.demoT = (G.demoT || 0) - dt; let e = null; for (const q of G.enemies) if (q.x < W - 60 && (!e || q.x < e.x)) e = q; if (e && G.demoT <= 0) { G.demoT = .32; G.ang = aimAt(b.speed, e); G.pull = 1; loose(G.ang, 1); } return; }
     if (!isDrag()) { if (input.down || input.tap) want = { ang: G.ang, pull: 1 }; }
     else if (b.auto) { if (input.down && input.ringOk && G.pull > .2) want = { ang: G.ang, pull: G.pull }; }
     else if (G.queued) want = G.queued;
@@ -202,7 +214,7 @@ VA.game = (() => {
     } else if (G.mode === 'sandbox') {
       const I = VA.INTENSITY[G.opt.intensity]; if (G.enemies.length < I.cap) { G.spawnAcc += dt * I.rate * (1 + Math.min(1, G.t / 300)); const m = VA.mixFor(Math.min(20, 3 + G.t / 9), G.kingdom); while (G.spawnAcc > 0) { const t = VA.pickFrom(m); G.spawnAcc -= FOES[t].w; spawn(t, { hpScale: sandScale() }); } }
       if (G.opt.kingdom === 'mixed' && (G.kT -= dt) <= 0) { G.kT = 45; G.kingdom = VA.KINGDOM_ORDER[(VA.KINGDOM_ORDER.indexOf(G.kingdom) + 1) % 5]; on.callout(KINGDOMS[G.kingdom].name, 'join the siege'); VA.audio.play('horn'); }
-    } else { G.spawnAcc += dt * 1.1; while (G.spawnAcc > 0) { const t = VA.pickFrom({ grunt: 4, runner: 2, shield: 1, archer: 1, rider: 1, brute: .4, flyer: 1 }); G.spawnAcc -= FOES[t].w; spawn(t); } }
+    } else { G.spawnAcc += dt * 2.6; while (G.spawnAcc > 0) { const t = VA.pickFrom({ grunt: 4, runner: 2, shield: 1, archer: 1, rider: 1, brute: .4, flyer: 1 }); G.spawnAcc -= FOES[t].w; spawn(t); } }
     for (let i = G.revive.length - 1; i >= 0; i--) { const r = G.revive[i]; if ((r.t -= dt) <= 0) { const e = spawn(r.type, { x: r.x, hpScale: r.s * .5, raised: true }); e.max = e.hp; e.shield = 0; puff(r.x, gy, '#7fe0a0', 9, 120, .7); G.revive.splice(i, 1); } }
 
     // Storm
@@ -213,7 +225,7 @@ VA.game = (() => {
 
     // Arrows (swept in small sub-steps so fast bolts never tunnel)
     for (let i = G.arrows.length - 1; i >= 0; i--) {
-      const a = G.arrows[i]; a.age += dt; a.vy += GRAV * dt; const sp = Math.hypot(a.vx, a.vy) * dt, n = Math.max(1, Math.ceil(sp / 14)), hx = a.vx * dt / n, hy = a.vy * dt / n; let done = false;
+      const a = G.arrows[i]; a.age += dt; if (G.parts.length < 280) trail(a); a.vy += GRAV * dt; const sp = Math.hypot(a.vx, a.vy) * dt, n = Math.max(1, Math.ceil(sp / 14)), hx = a.vx * dt / n, hy = a.vy * dt / n; let done = false;
       if (a.type === 'split' && !a.child && a.age > .1 && (a.vy > 120 || a.age > .55)) { for (let j = 0; j < 6; j++) addArrow({ x: a.x, y: a.y, vx: a.vx * (1 + (j - 2.5) * .075), vy: a.vy + rand(-50, 50), type: 'split', child: true, dmg: a.dmg * .55, pow: a.pow, pierce: 0, size: a.size * .75, mine: a.mine, counted: j > 0 }); puff(a.x, a.y, '#ff9ec4', 6, 160, .3, 2.5); G.arrows.splice(G.arrows.indexOf(a), 1); continue; }
       for (let s = 0; s < n && !done; s++) {
         a.x += hx; a.y += hy;
@@ -256,7 +268,7 @@ VA.game = (() => {
     drawCastle(at, back);
     // shadows
     ctx.fillStyle = 'rgba(15,10,25,.26)'; ctx.beginPath(); for (const e of G.enemies) { const r = e.f.hw * (e.f.fly ? .6 : 1.05); ctx.moveTo(e.x + r, e.y + 1); ctx.ellipse(e.x, e.y + 1, r, 4 + r * .1, 0, 0, TAU); } ctx.fill();
-    for (const s of G.stuck) { ctx.globalAlpha = Math.min(1, s.t); at(s.x, s.y + 4, s.r, s.size * .9); ctx.drawImage(A.arrowSprite(s.type), 0, 0, 124, 48, -62, -12, 62, 24); } ctx.globalAlpha = 1;
+    for (const s of G.stuck) { ctx.globalAlpha = Math.min(1, s.t); at(s.x, s.y + 4, s.r, s.size * .9); ctx.drawImage(A.arrowSprite(s.type), 0, 0, 124, 48, -62, -12, 62, 24); if (s.type === 'fire' && s.t > 4.2 && G.stuck.length < 90) { at(s.x - Math.cos(s.r) * 22, s.y - Math.sin(s.r) * 22 + 4, 0, Math.min(1, s.t - 4.2) * .8); flame(s.x, 15, 7); } } ctx.globalAlpha = 1;
     for (const d of G.dead) { const sp = A.sprite(d.e.kid, d.e.type, true); ctx.globalAlpha = clamp(d.t * 1.6, 0, 1); at(d.x, d.y, d.rot); ctx.drawImage(sp.frames[0], -sp.W, -sp.U, sp.w, sp.h); } ctx.globalAlpha = 1; back();
     for (const e of G.enemies) {
       const sp = A.sprite(e.kid, e.type, e.shield0 > 0 && e.shield <= 0), fr = ((Math.floor(e.ph / TAU * A.FR) % A.FR) + A.FR) % A.FR, y = e.y - e.alt + (e.f.fly ? Math.sin(G.t * 3 + e.lane * 9) * 6 : 0); let x = e.x - Math.sin(e.lunge * Math.PI) * 9;
@@ -269,7 +281,7 @@ VA.game = (() => {
     for (const c of G.clouds) { ctx.globalAlpha = Math.min(1, c.t) * .3; ctx.fillStyle = '#9be348'; for (let i = 0; i < 6; i++) { const a = G.t * .7 + i * 1.7; ctx.beginPath(); ctx.arc(c.x + Math.sin(a) * c.r * .6, c.y - 18 + Math.cos(a * 1.3) * 13, 26 + (i % 3) * 7, 0, TAU); ctx.fill(); } } ctx.globalAlpha = 1;
     for (const w of G.wells) { const s = Math.min(1, w.t * 2); for (let i = 0; i < 4; i++) { ctx.strokeStyle = i % 2 ? '#b06cff' : '#e0c4ff'; ctx.globalAlpha = .75 * s; ctx.lineWidth = 4 - i * .7; ctx.beginPath(); ctx.ellipse(w.x, w.y, (24 + i * 17) * s, (15 + i * 11) * s, G.t * 5 + i, 0, 4.4); ctx.stroke(); } ctx.globalAlpha = 1; A.disc(ctx, w.x, w.y, 17 * s, '#160a24', 0); }
     // arrows in flight
-    for (const a of G.arrows) { const r = Math.atan2(a.vy, a.vx); at(a.x, a.y, r, a.size); if (a.type !== 'iron') { ctx.globalAlpha = .35; ctx.fillStyle = ARROWS[a.type].color; ctx.beginPath(); ctx.moveTo(-8, -4); ctx.lineTo(-96, 0); ctx.lineTo(-8, 4); ctx.fill(); ctx.globalAlpha = 1; } ctx.drawImage(A.arrowSprite(a.type), -62, -12, 75, 24); } back();
+    for (const a of G.arrows) { const r = Math.atan2(a.vy, a.vx); at(a.x, a.y, r, a.size); if (a.type !== 'iron') { flightFx(a, G.arrows.length < 170); } ctx.drawImage(A.arrowSprite(a.type), -62, -12, 75, 24); if (a.type === 'volt' || a.type === 'powder') flightTop(a); } back();
     for (const s of G.shots) { if (s.big) A.disc(ctx, s.x, s.y, 10, s.kid === 'frost' ? '#bfeaff' : s.kid === 'cog' ? '#3a3a40' : '#8b8791', 2); else if (s.magic) { A.disc(ctx, s.x, s.y, 6, KINGDOMS[s.kid].trim, 1.5); } else { at(s.x, s.y, Math.atan2(s.vy, s.vx), .75); ctx.drawImage(A.arrowSprite('iron'), -62, -12, 75, 24); back(); } }
     for (const b of G.bolts) { const k = b.t / b.life; if (b.boom) { ctx.globalAlpha = k; A.disc(ctx, b.x, b.y, b.r * (1.05 - k * .5), '#ffb347', 0); A.disc(ctx, b.x, b.y, b.r * (.7 - k * .3), '#fff1c4', 0); } else { ctx.globalAlpha = k; for (const [w, c] of [[7, '#6fa8ff'], [2.5, '#fff']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(b.x, b.y); for (let i = 1; i < 5; i++) ctx.lineTo(b.x + (b.x2 - b.x) * i / 5 + rand(-9, 9), b.y + (b.y2 - b.y) * i / 5 + rand(-9, 9)); ctx.lineTo(b.x2, b.y2); ctx.stroke(); } } } ctx.globalAlpha = 1;
     for (const p of G.parts) { ctx.globalAlpha = clamp(p.t / p.life, 0, 1); ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
@@ -278,6 +290,42 @@ VA.game = (() => {
     ctx.setTransform(px, 0, 0, px, 0, 0);
     if (G.hurt > 0 && G.mode !== 'demo') { const g = ctx.createLinearGradient(0, 0, W * .35, 0); g.addColorStop(0, `rgba(220,40,30,${.3 * G.hurt})`); g.addColorStop(1, 'rgba(220,40,30,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W * .35, H); }
     if (G.flashIce > 0) { ctx.fillStyle = `rgba(190,235,255,${G.flashIce * .5})`; ctx.fillRect(0, 0, W, H); }
+  }
+  // ---- Special arrows in flight ----
+  // Embers, drips and sparks left behind (runs in the simulation, so it pauses with the game)
+  function trail(a) {
+    const r = Math.random(), sp = Math.hypot(a.vx, a.vy) || 1, x = a.x - a.vx / sp * 22 * a.size, y = a.y - a.vy / sp * 22 * a.size, p = (col, rad, life, g, vx = 0, vy = 0) => G.parts.push({ x: x + rand(-3, 3), y: y + rand(-3, 3), vx: vx + rand(-14, 14), vy: vy + rand(-14, 14), t: life, life, r: rad, col, g });
+    if (a.type === 'fire') { if (r < .42) p(r < .2 ? '#ffd25e' : '#ff6a2a', rand(1.6, 3.4), rand(.25, .5), -60, a.vx * .12, -18); else if (r < .5) p('rgba(70,55,60,.55)', 5, .55, -50); }
+    else if (a.type === 'frost') { if (r < .3) p(r < .15 ? '#ffffff' : '#a9e8ff', rand(1.2, 2.6), rand(.35, .7), 50); }
+    else if (a.type === 'venom') { if (r < .3) p(r < .15 ? '#c9ff7a' : '#7cc52f', rand(1.6, 3.2), .55, 420); }
+    else if (a.type === 'powder') { if (r < .4) p(r < .22 ? '#fff0a0' : '#ffb02e', rand(1, 2.2), .28, 200, rand(-60, 20), rand(-70, 20)); else if (r < .5) p('rgba(90,84,96,.5)', 4.5, .5, -30); }
+    else if (a.type === 'void') { if (r < .25) p(r < .12 ? '#e0c4ff' : '#8a45e0', rand(1.4, 2.8), .45, 0); }
+    else if (a.type === 'split' && r < .16) p('#ffc4dc', rand(1.2, 2.2), .3, 0);
+  }
+  // Flickering flame rising from the origin. seed keeps neighbours out of step.
+  function flame(seed, h, w) {
+    for (const [col, k, sp] of [['#ff5a1f', 1, 17], ['#ff9a2e', .72, 23], ['#fff0a6', .42, 29]]) { const f = 1 + Math.sin(G.t * sp + seed) * .22, lean = Math.sin(G.t * 11 + seed * 2) * w * .4; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(-w * k, 0); ctx.quadraticCurveTo(-w * k, -h * k * .55, lean, -h * k * f); ctx.quadraticCurveTo(w * k, -h * k * .5, w * k, 0); ctx.quadraticCurveTo(0, w * k * .6, -w * k, 0); ctx.fill(); }
+  }
+  function streak(col, len, w, al) { ctx.globalAlpha = al; ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(-6, -w); ctx.lineTo(-len, 0); ctx.lineTo(-6, w); ctx.fill(); ctx.globalAlpha = 1; }
+  function flightFx(a, full) { // under the arrow, in its own space (tip at 0, flying along +x)
+    const col = ARROWS[a.type].color, t = G.t + a.x0 * .01 + a.land * .37;
+    if (!full) return streak(col, 96, 4, .35);
+    if (a.type === 'fire') {
+      ctx.globalAlpha = .22 + Math.sin(t * 31) * .05; ctx.fillStyle = '#ff8a2e'; ctx.beginPath(); ctx.arc(-11, 0, 25, 0, TAU); ctx.fill(); ctx.globalAlpha = .95;
+      for (const [c, k, s] of [['#ff4e18', 1, 27], ['#ff9a2e', .7, 35], ['#fff0a6', .4, 43]]) { const L = (64 + Math.sin(t * s) * 12) * k, w = 12 * k, y = Math.sin(t * 19 + k * 4) * 4; ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(7 * k, 0); ctx.quadraticCurveTo(-6, -w * 1.5, -L * .55, -w * .7 + y); ctx.lineTo(-L * .5, -w * .1 + y * .5); ctx.lineTo(-L, y); ctx.lineTo(-L * .5, w * .3); ctx.lineTo(-L * .7, w * .9 - y * .5); ctx.quadraticCurveTo(-6, w * 1.4, 7 * k, 0); ctx.fill(); } ctx.globalAlpha = 1;
+    } else if (a.type === 'frost') {
+      streak('#c9f3ff', 88, 5, .4); ctx.strokeStyle = '#eafaff'; ctx.lineWidth = 1.6; for (let i = 0; i < 3; i++) { const q = (t * 1.9 + i / 3) % 1, x = -12 - q * 58, y = Math.sin(t * 6 + i * 2.1) * 7; ctx.globalAlpha = 1 - q; const r = 5.5 * (1 - q * .5); ctx.beginPath(); for (let j = 0; j < 3; j++) { const b = t * 4 + j * Math.PI / 3; ctx.moveTo(x - Math.cos(b) * r, y - Math.sin(b) * r); ctx.lineTo(x + Math.cos(b) * r, y + Math.sin(b) * r); } ctx.stroke(); } ctx.globalAlpha = 1;
+    } else if (a.type === 'void') {
+      ctx.lineCap = 'round'; for (let i = 0; i < 3; i++) { ctx.globalAlpha = .85 - i * .22; ctx.strokeStyle = i % 2 ? '#e0c4ff' : '#a45cff'; ctx.lineWidth = 2.6 - i * .5; const r = 11 + i * 5 + Math.sin(t * 9 + i) * 1.5; ctx.beginPath(); ctx.arc(-5 - i * 3, 0, r, t * 13 + i * 2.1, t * 13 + i * 2.1 + 3.4); ctx.stroke(); } ctx.globalAlpha = 1; streak('#8a45e0', 80, 6, .35);
+    } else if (a.type === 'venom') { ctx.globalAlpha = .3; ctx.fillStyle = col; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(-14 - i * 15, Math.sin(t * 14 + i * 1.4) * 4, 8 - i * 1.6, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1; }
+    else if (a.type === 'bodkin') { streak('#fff', 130, 2.6, .6); streak(col, 90, 5, .3); }
+    else if (a.type === 'split') { ctx.save(); for (const r of [-.09, 0, .09]) { ctx.save(); ctx.rotate(r); streak(col, 84, 2.6, .5); ctx.restore(); } ctx.restore(); }
+    else streak(col, 96, 4, .35);
+  }
+  function flightTop(a) { // over the arrow
+    const n = Math.floor(G.t * 28), h = (i) => { const v = Math.sin((n + a.land * 7) * 12.9 + i * 78.2) * 43758.5; return v - Math.floor(v) - .5; };
+    if (a.type === 'volt') { for (const [w, c] of [[3.4, '#5a96ff'], [1.3, '#fff']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.beginPath(); for (const s of [0, 9]) for (let i = 0; i < 6; i++) { const x = 5 - i * 11, y = h(i + s) * 19; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.stroke(); } }
+    else { const r = 6 + h(1) * 5; ctx.fillStyle = '#fff3b0'; ctx.beginPath(); for (let i = 0; i < 10; i++) { const q = i * TAU / 10 + h(2), d = i % 2 ? r * .4 : r; ctx.lineTo(5 + Math.cos(q) * d, -3 + Math.sin(q) * d); } ctx.fill(); }
   }
   function drawCastle(at, back) {
     ctx.fillStyle = 'rgba(15,10,25,.25)'; ctx.beginPath(); ctx.ellipse(TX - 10, gy + 20, 185, 16, 0, 0, TAU); ctx.fill();

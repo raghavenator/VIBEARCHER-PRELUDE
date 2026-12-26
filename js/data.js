@@ -4,33 +4,33 @@ const VA = (window.VA = {});
 
 // auto: true = keeps streaming while the string is held in the pull/drag schemes.
 VA.BOWS = {
-  long:   { name: 'Longbow',      rate: 1.9, dmg: 34,  speed: 1500, spread: 0.004, shots: 1, cost: 0,    desc: 'Steady and accurate. Hits hard.' },
-  swift:  { name: 'Swiftbow',     rate: 5.5, dmg: 15,  speed: 1450, spread: 0.012, shots: 1, cost: 110,  auto: true, desc: 'Hold to stream five arrows a second.' },
-  tri:    { name: 'Trident Bow',  rate: 1.8, dmg: 25,  speed: 1450, spread: 0.006, shots: 3, fan: 0.045, cost: 260, desc: 'Looses three arrows in a fan.' },
-  gat:    { name: 'Gatling Bow',  rate: 16,  dmg: 11,  speed: 1500, spread: 0.028, shots: 1, cost: 850,  auto: true, desc: 'A machine gun that happens to fire arrows.' },
-  ball:   { name: 'Ballista',     rate: 0.9, dmg: 135, speed: 1900, spread: 0.002, shots: 1, pierce: 5, big: 1.9, cost: 600, desc: 'One huge bolt, straight through a whole line.' },
-  dragon: { name: 'Dragonspine',  rate: 15,  dmg: 12,  speed: 1600, spread: 0.05,  shots: 2, fan: 0.03, cost: 2300, auto: true, desc: 'Thirty arrows a second. Good luck, everyone else.' },
+  long:   { name: 'Longbow', tag: 'Accurate', best: 'Picking off single targets',      rate: 1.9, dmg: 34,  speed: 1500, spread: 0.004, shots: 1, cost: 0,    desc: 'Steady and accurate. Hits hard.' },
+  swift:  { name: 'Swiftbow', tag: 'Rapid fire', best: 'Runners and small groups',     rate: 5.5, dmg: 15,  speed: 1450, spread: 0.012, shots: 1, cost: 110,  auto: true, desc: 'Hold to stream five arrows a second.' },
+  tri:    { name: 'Trident Bow', tag: 'Triple shot', best: 'Clusters at mid range',  rate: 1.8, dmg: 25,  speed: 1450, spread: 0.006, shots: 3, fan: 0.045, cost: 260, desc: 'Looses three arrows in a fan.' },
+  gat:    { name: 'Gatling Bow', tag: 'Machine gun', best: 'Spraying special arrows everywhere',  rate: 16,  dmg: 11,  speed: 1500, spread: 0.028, shots: 1, cost: 850,  auto: true, desc: 'A machine gun that happens to fire arrows.' },
+  ball:   { name: 'Ballista', tag: 'Pierces a line', best: 'Brutes, siege engines and bosses',     rate: 0.9, dmg: 135, speed: 1900, spread: 0.002, shots: 1, pierce: 5, big: 1.9, cost: 600, desc: 'One huge bolt, straight through a whole line.' },
+  dragon: { name: 'Dragonspine', tag: 'Double machine gun', best: 'Absolutely everything',  rate: 15,  dmg: 12,  speed: 1600, spread: 0.05,  shots: 2, fan: 0.03, cost: 2300, auto: true, desc: 'Thirty arrows a second. Good luck, everyone else.' },
 };
 VA.BOW_ORDER = ['long', 'swift', 'tri', 'gat', 'ball', 'dragon'];
 
 // focus = energy per shot (scaled down for fast bows). Campaign only; Free Fire ignores it.
 VA.ARROWS = {
-  iron:   { name: 'Iron',     color: '#d9dee3', focus: 0,  cost: 0,   desc: 'Free, plain and reliable.' },
-  fire:   { name: 'Fire',     color: '#ff7a2f', focus: 3,  cost: 60,  desc: 'Sets enemies alight for 3 seconds.' },
-  frost:  { name: 'Frost',    color: '#8fe3ff', focus: 3,  cost: 90,  desc: 'Slows whatever it hits by half.' },
-  bodkin: { name: 'Bodkin',   color: '#c9b7ff', focus: 4,  cost: 150, desc: 'Ignores armour and shields, pierces four.' },
-  powder: { name: 'Powder',   color: '#ffd23f', focus: 15,  cost: 280, desc: 'Explodes on impact.' },
-  venom:  { name: 'Venom',    color: '#9be348', focus: 10,  cost: 320, desc: 'Leaves a poison cloud behind.' },
-  volt:   { name: 'Volt',     color: '#6fa8ff', focus: 10,  cost: 400, desc: 'Lightning jumps between four enemies.' },
-  split:  { name: 'Splinter', color: '#ff9ec4', focus: 13,  cost: 440, desc: 'Bursts into six arrows mid-flight.' },
-  void:   { name: 'Void',     color: '#b06cff', focus: 18, cost: 750, desc: 'Opens a well that drags a crowd together.' },
+  iron:   { name: 'Iron', tag: 'Free shot', best: 'Saving focus for later',     color: '#d9dee3', focus: 0,  cost: 0,   desc: 'Free, plain and reliable.' },
+  fire:   { name: 'Fire', tag: 'Burns', best: 'Brutes and bosses with lots of health',     color: '#ff7a2f', focus: 3,  cost: 60,  desc: 'Sets enemies alight for 3 seconds.' },
+  frost:  { name: 'Frost', tag: 'Slows', best: 'Riders and runners closing in',    color: '#8fe3ff', focus: 3,  cost: 90,  desc: 'Slows whatever it hits by half.' },
+  bodkin: { name: 'Bodkin', tag: 'Pierces armour', best: 'Shields and the Cogsworn',   color: '#c9b7ff', focus: 4,  cost: 150, desc: 'Ignores armour and shields, pierces four.' },
+  powder: { name: 'Powder', tag: 'Explodes', best: 'Tight crowds',   color: '#ffd23f', focus: 15,  cost: 280, desc: 'Explodes on impact.' },
+  venom:  { name: 'Venom', tag: 'Poison cloud', best: 'Packs stuck at your walls',    color: '#9be348', focus: 10,  cost: 320, desc: 'Leaves a poison cloud behind.' },
+  volt:   { name: 'Volt', tag: 'Chain lightning', best: 'Spread-out groups and flyers',     color: '#6fa8ff', focus: 10,  cost: 400, desc: 'Lightning jumps between four enemies.' },
+  split:  { name: 'Splinter', tag: 'Splits into six', best: 'Wide hordes at long range', color: '#ff9ec4', focus: 13,  cost: 440, desc: 'Bursts into six arrows mid-flight.' },
+  void:   { name: 'Void', tag: 'Pulls enemies in', best: 'Setting up Powder or Venom',     color: '#b06cff', focus: 18, cost: 750, desc: 'Opens a well that drags a crowd together.' },
 };
 VA.ARROW_ORDER = ['iron', 'fire', 'frost', 'bodkin', 'powder', 'venom', 'volt', 'split', 'void'];
 
 VA.ABILITIES = {
-  storm:  { name: 'Arrow Storm', key: 'Z', cd: 38, color: '#ff8a3c', desc: 'Rains arrows on the field' },
-  freeze: { name: 'Deep Freeze', key: 'X', cd: 45, color: '#8fe3ff', desc: 'Freezes every enemy' },
-  mend:   { name: 'Mend Walls',  key: 'C', cd: 50, color: '#7fe08a', desc: 'Repairs a third of the castle' },
+  storm:  { name: 'Arrow Storm', tag: 'Hits the whole field', key: 'Z', cd: 38, color: '#ff8a3c', desc: 'Rains arrows on the field' },
+  freeze: { name: 'Deep Freeze', tag: 'Stops everyone for 4 seconds', key: 'X', cd: 45, color: '#8fe3ff', desc: 'Freezes every enemy' },
+  mend:   { name: 'Mend Walls', tag: 'Restores 33% health',  key: 'C', cd: 50, color: '#7fe08a', desc: 'Repairs a third of the castle' },
 };
 
 VA.UPGRADES = {

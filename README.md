@@ -20,6 +20,8 @@ Pick one under Controls, at any time:
 
 Fast bows keep firing for as long as you hold.
 
+Hover over anything in the action bar (or press and hold on a touch screen) to see what it does.
+
 Keyboard: `1`–`9` arrows, `Q`/`E` or mouse wheel to change bow, `Z` `X` `C` powers, `Space` fire (pointing schemes), `P` pause, `M` mute.
 
 ## Running it

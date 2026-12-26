@@ -7,7 +7,7 @@
   let screen = 'menu', back = 'menu', pending = null, tab = 'bows', tipT;
 
   function show(s) {
-    screen = s; document.body.dataset.screen = s; game.setPaused(s !== 'play' && G.mode !== 'demo');
+    screen = s; document.body.dataset.screen = s; hideInfo(); game.setPaused(s !== 'play' && G.mode !== 'demo');
     document.body.classList.toggle('sandbox', G.mode === 'sandbox'); document.body.classList.toggle('reticle', !game.isDrag());
     if (s === 'menu') drawMenu(); if (s === 'stats') drawStats(); if (s === 'controls') drawControls(); if (s === 'setup') drawSetup(); if (s === 'shop') drawShop();
     if (s === 'pause') $('quit').textContent = G.mode === 'sandbox' ? 'End and see stats' : 'Quit to menu';
@@ -61,7 +61,7 @@
   const tiles = (a) => a.map(([b, s]) => `<div class="tile"><b>${b}</b><small>${s}</small></div>`).join('');
 
   // ---- Action bar ----
-  const slot = (cls, img, key, label) => `<button class="slot ${cls}" aria-label="${label}" title="${label}"><img src="${img}" alt="">${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+  const slot = (cls, img, key, label) => `<button class="slot ${cls}" aria-label="${label}"><img src="${img}" alt="">${key ? `<kbd>${key}</kbd>` : ''}</button>`;
   function buildBar() {
     const bows = VA.BOW_ORDER.filter((b) => G.bows.includes(b)), arrows = VA.ARROW_ORDER.filter((a) => G.arrowsOwned.includes(a));
     $('bows').innerHTML = bows.map((b) => slot('', art.icon('bow', b), '', BOWS[b].name)).join(''); $('arrows').innerHTML = arrows.map((a, i) => slot('', art.icon('arrow', a), i + 1, `${ARROWS[a].name}: ${ARROWS[a].desc}`)).join('');
@@ -72,9 +72,40 @@
     mark();
   }
   function mark() { for (const el of $('bows').children) el.classList.toggle('on', el.dataset.id === G.bow); for (const el of $('arrows').children) el.classList.toggle('on', el.dataset.id === G.arrow); }
-  function setBow(b) { G.bow = b; G.cd = Math.min(G.cd, .15); G.queued = null; audio.play('click'); mark(); }
-  function setArrow(a) { G.arrow = a; audio.play('click'); mark(); }
-  function cycleBow(d) { const l = VA.BOW_ORDER.filter((b) => G.bows.includes(b)); if (l.length > 1) { setBow(l[(l.indexOf(G.bow) + d + l.length) % l.length]); tip(BOWS[G.bow].name); } }
+  function setBow(b) { G.bow = b; G.cd = Math.min(G.cd, .15); G.queued = null; audio.play('click'); mark(); flash('bow', b); }
+  function setArrow(a) { G.arrow = a; audio.play('click'); mark(); flash('arrow', a); }
+  function cycleBow(d) { const l = VA.BOW_ORDER.filter((b) => G.bows.includes(b)); if (l.length > 1) { setBow(l[(l.indexOf(G.bow) + d + l.length) % l.length]); } }
+
+  // ---- Tooltips for the action bar ----
+  // Full card on hover, keyboard focus or long press. A short label flashes when you switch by key or tap.
+  const info = $('info'); let infoFor = null, infoT, pressT, pressed = false;
+  const meter = (label, v, max, text) => `<div class="mt"><span>${label}</span><div>${Array.from({ length: 6 }, (_, i) => `<i class="${i < Math.max(1, Math.round((v / max) * 6)) ? 'f' : ''}"></i>`).join('')}</div><b>${text}</b></div>`;
+  function infoHtml(kind, id, short) {
+    const D = (kind === 'arrow' ? ARROWS : kind === 'bow' ? BOWS : ABILITIES)[id], sym = kind === 'abil' ? '' : `<img src="${art.icon('glyph', id)}" alt="">`, tag = `<span class="tag">${sym}${D.tag}</span>`;
+    if (short) return `<div class="ih"><strong>${D.name}</strong>${tag}</div>`;
+    const key = kind === 'arrow' ? VA.ARROW_ORDER.filter((a) => G.arrowsOwned.includes(a)).indexOf(id) + 1 : kind === 'bow' ? 'Q / E' : D.key; let rows = '';
+    if (kind === 'bow') { const per = D.dmg * D.shots, rt = D.rate * D.shots; rows = meter('Damage', Math.sqrt(per), Math.sqrt(135), D.shots > 1 ? `${D.dmg} × ${D.shots}` : D.dmg) + meter('Fire rate', Math.sqrt(rt), Math.sqrt(30), `${rt.toFixed(rt < 10 ? 1 : 0)} / sec`); }
+    else if (kind === 'arrow') { const c = G.mode === 'sandbox' ? 0 : D.focus * Math.max(.3, Math.min(2.2, BOWS[G.bow].dmg * BOWS[G.bow].shots / 34)); rows = `<div class="fact"><span>Focus</span><b>${c ? `${c.toFixed(c < 10 ? 1 : 0)} per shot with this bow` : D.focus ? 'Unlimited in Free Fire' : 'None, always free'}</b></div>`; }
+    else { const cd = D.cd * (G.mode === 'sandbox' ? .3 : 1); rows = `<div class="fact"><span>Recharge</span><b>${Math.round(cd)} seconds</b></div>`; }
+    return `<div class="it"><img class="big" src="${art.icon(kind, id)}" alt=""><div><div class="ih"><strong>${D.name}</strong><kbd>${key}</kbd></div>${tag}</div></div><p>${D.desc}${kind === 'abil' ? '.' : ''}</p>${rows}${D.best ? `<div class="fact"><span>Best for</span><b>${D.best}</b></div>` : ''}`;
+  }
+  function showInfo(kind, id, short) {
+    const el = [...$(kind === 'arrow' ? 'arrows' : kind === 'bow' ? 'bows' : 'abils').children].find((q) => q.dataset.id === id); if (!el || screen !== 'play') return;
+    clearTimeout(infoT); infoFor = short ? null : el; info.innerHTML = infoHtml(kind, id, short); info.style.setProperty('--c', art.tint(kind, id)); info.className = short ? 'short on' : 'on';
+    const r = el.getBoundingClientRect(), w = info.offsetWidth, cx = r.left + r.width / 2, x = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2)); info.style.left = x + 'px'; info.style.bottom = innerHeight - r.top + 13 + 'px'; info.style.setProperty('--tip', Math.max(16, Math.min(w - 16, cx - x)) + 'px');
+    if (short) infoT = setTimeout(hideInfo, 1300);
+  }
+  function hideInfo() { clearTimeout(infoT); infoFor = null; info.classList.remove('on'); }
+  function flash(kind, id) { if (!infoFor && screen === 'play') showInfo(kind, id, true); }
+  for (const [box, kind] of [['bows', 'bow'], ['arrows', 'arrow'], ['abils', 'abil']]) {
+    const b = $(box), at = (e) => e.target.closest('.slot');
+    b.addEventListener('pointerover', (e) => { const el = at(e); if (el && e.pointerType === 'mouse' && el !== infoFor) showInfo(kind, el.dataset.id); });
+    b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideInfo(); });
+    b.addEventListener('focusin', (e) => { const el = at(e); if (el && el.matches(':focus-visible')) showInfo(kind, el.dataset.id); }); b.addEventListener('focusout', () => { if (infoFor && !infoFor.matches(':hover')) hideInfo(); });
+    b.addEventListener('pointerdown', (e) => { const el = at(e); pressed = false; if (el && e.pointerType !== 'mouse') { clearTimeout(pressT); pressT = setTimeout(() => { pressed = true; showInfo(kind, el.dataset.id); }, 320); } });
+    for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, (e) => { if (e.pointerType !== 'mouse') { clearTimeout(pressT); if (pressed) hideInfo(); } });
+    b.addEventListener('click', (e) => { if (pressed) { pressed = false; e.stopPropagation(); e.preventDefault(); } }, true); // a long press only reads, it does not select
+  }
 
   // ---- HUD (writes to the DOM only when a value changes) ----
   const memo = {};
@@ -100,9 +131,9 @@
     const c = save.campaign, n = c.wave, k = VA.kingdomForWave(n); $('shopGold').textContent = fmt(c.gold); $('nextCrest').src = art.icon('crest', k); $('nextName').textContent = `Next, wave ${n}: ${KINGDOMS[k].name}`; $('nextTrait').textContent = KINGDOMS[k].trait; $('shopGo').textContent = `Start wave ${n}`;
     const m = VA.mixFor(n, k); $('nextFoes').innerHTML = [...(n % 5 === 0 ? ['boss'] : []), ...Object.keys(m).reverse()].slice(0, 6).map((t) => `<img src="${art.icon('foe', k + ':' + t)}" alt="${VA.FOE_NAMES[k][t]}" title="${VA.FOE_NAMES[k][t]}">`).join('');
     $('shopTabs').innerHTML = [['bows', 'Bows'], ['arrows', 'Arrows'], ['up', 'Upgrades']].map(([id, l]) => `<button data-t="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('');
-    const card = (id, icon, name, desc, price, cls, pips = '') => `<button class="good ${cls}" data-id="${id}"><img src="${icon}" alt=""><strong><span class="price">${price}</span>${name}</strong><p>${desc}</p>${pips}</button>`, coin = (v) => `<i></i>${fmt(v)}`;
+    const card = (id, icon, name, desc, price, cls, pips = '') => `<button class="good ${cls}" data-id="${id}"><img src="${icon}" alt=""><strong><span class="price">${price}</span>${name}</strong><p>${desc}</p>${pips}</button>`, chip = (id, D) => `<span class="tag" style="--c:${art.tint(tab === 'bows' ? 'bow' : 'arrow', id)}"><img src="${art.icon('glyph', id)}" alt="">${D[id].tag}</span>`, coin = (v) => `<i></i>${fmt(v)}`;
     if (tab === 'up') $('goods').innerHTML = Object.entries(UPGRADES).map(([id, u]) => { const l = c.up[id] || 0, mx = l >= u.max, p = upCost(id); return card(id, art.icon('up', id), u.name, u.desc, mx ? 'Maxed' : coin(p), mx ? 'own' : p > c.gold ? 'no' : '', `<div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('')}</div>`); }).join('');
-    else { const D = tab === 'bows' ? BOWS : ARROWS, own = c[tab], eq = tab === 'bows' ? c.bow : c.arrow; $('goods').innerHTML = (tab === 'bows' ? VA.BOW_ORDER : VA.ARROW_ORDER).map((id) => { const o = own.includes(id); return card(id, art.icon(tab === 'bows' ? 'bow' : 'arrow', id), D[id].name, D[id].desc, o ? (eq === id ? 'Equipped' : 'Owned') : coin(D[id].cost), o ? 'own' + (eq === id ? ' eq' : '') : D[id].cost > c.gold ? 'no' : ''); }).join(''); }
+    else { const D = tab === 'bows' ? BOWS : ARROWS, own = c[tab], eq = tab === 'bows' ? c.bow : c.arrow; $('goods').innerHTML = (tab === 'bows' ? VA.BOW_ORDER : VA.ARROW_ORDER).map((id) => { const o = own.includes(id); return card(id, art.icon(tab === 'bows' ? 'bow' : 'arrow', id), D[id].name, `${chip(id, D)}${D[id].desc}`, o ? (eq === id ? 'Equipped' : 'Owned') : coin(D[id].cost), o ? 'own' + (eq === id ? ' eq' : '') : D[id].cost > c.gold ? 'no' : ''); }).join(''); }
   }
   $('shopTabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; audio.play('click'); drawShop(); $('goods').scrollTop = 0; } };
   $('goods').onclick = (e) => {
