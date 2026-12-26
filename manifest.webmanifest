@@ -1,0 +1,1 @@
+{ "name": "VibeArcher Prelude", "short_name": "VibeArcher", "start_url": "./", "display": "fullscreen", "orientation": "any", "background_color": "#17131c", "theme_color": "#17131c", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

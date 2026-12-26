@@ -1,0 +1,318 @@
+'use strict';
+// Simulation and canvas rendering. ui.js feeds it input and listens through VA.game.on.
+VA.game = (() => {
+  const { BOWS, ARROWS, FOES, KINGDOMS } = VA, A = VA.art, TAU = Math.PI * 2, GRAV = 900;
+  const TX = 175, WALL = TX + 95, ARCH_H = 316; // tower x, wall front, bow height above ground
+  const rand = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let W = 1600, H = 900, gy = 760, scale = 1, dpr = 1, quality = 1, bg = null, cast = null, bgKey = '';
+  const on = { waveClear() {}, fallen() {}, hud() {}, callout() {} };
+  const input = { down: false, x: 900, y: 500, sx: 0, sy: 0, ringOk: false };
+  const G = { running: false, mode: 'menu', kingdom: 'ash', enemies: [], arrows: [], stuck: [], parts: [], texts: [], clouds: [], wells: [], bolts: [], shots: [], dead: [], revive: [],
+    bow: 'long', arrow: 'iron', bows: ['long'], arrowsOwned: ['iron'], up: {}, hp: 1, maxHp: 1, focus: 100, maxFocus: 100, cd: 0, kick: 0, spin: 0, spinV: 0, ang: -0.2, pull: 0, queued: null,
+    abil: { storm: 0, freeze: 0, mend: 0 }, freezeT: 0, stormT: 0, stormAcc: 0, shake: 0, t: 0, combo: 0, comboT: 0, run: null, hurt: 0, dryT: 0, over: false };
+  VA.G = G;
+
+  // ---- View ----
+  function resize() {
+    const cw = innerWidth, ch = innerHeight, bar = document.getElementById('bar');
+    dpr = Math.max(1, Math.min(2, devicePixelRatio || 1) * quality); W = cw < ch ? 1000 : 1600; scale = cw / W; H = ch / scale;
+    cv.width = cw * dpr; cv.height = ch * dpr;
+    const barH = (bar && bar.offsetHeight ? bar.offsetHeight : ch < 480 ? 62 : 92) / scale;
+    gy = cw < ch ? Math.min(H - barH - 90, H * .72) : H - barH - 62;
+    A.setRes(scale * dpr); bgKey = ''; cast = A.castle(Math.min(2, scale * dpr), 0);
+  }
+  const archer = () => ({ x: TX, y: gy - ARCH_H });
+  const speedK = () => (W < 1200 ? 0.6 : 1); // shorter field on portrait phones, so troops walk slower
+
+  // ---- Runs ----
+  const lvl = (k) => G.up[k] || 0;
+  function reset(mode) {
+    for (const k of ['enemies', 'arrows', 'stuck', 'parts', 'texts', 'clouds', 'wells', 'bolts', 'shots', 'dead', 'revive']) G[k].length = 0;
+    Object.assign(G, { mode, t: 0, cd: 0, combo: 0, comboT: 0, freezeT: 0, stormT: 0, shake: 0, hurt: 0, queued: null, over: false, clearT: 0, abil: { storm: 0, freeze: 0, mend: 0 }, wave: null, qi: 0, spawnAcc: 0, unbreakable: false });
+    G.headT = 0; input.tap = false; G.run = { kills: 0, shots: 0, hits: 0, heads: 0, damage: 0, gold: 0, longest: 0, combo: 0, time: 0, bosses: 0, recent: [] };
+    input.down = false;
+  }
+  function startWave(n) {
+    const c = VA.save.campaign; reset('campaign');
+    G.up = c.up; G.bows = c.bows; G.arrowsOwned = c.arrows; G.bow = c.bows.includes(c.bow) ? c.bow : 'long'; G.arrow = c.arrows.includes(c.arrow) ? c.arrow : 'iron';
+    G.wave = VA.buildWave(n); G.kingdom = G.wave.kingdom; G.total = G.wave.queue.length;
+    G.maxHp = G.hp = Math.round(500 * (1 + .25 * lvl('walls'))); G.maxFocus = G.focus = 100 + 20 * lvl('focus'); G.running = true;
+    VA.audio.play('horn'); on.callout(`Wave ${n}`, KINGDOMS[G.kingdom].name);
+  }
+  function startSandbox(o) {
+    reset('sandbox'); G.opt = { ...o }; G.up = { might: 6, quick: 3, garrison: 3, eagle: 3, mason: 2 }; G.bows = VA.BOW_ORDER; G.arrowsOwned = VA.ARROW_ORDER; G.bow = 'gat'; G.arrow = 'fire';
+    G.kingdom = o.kingdom === 'mixed' ? VA.KINGDOM_ORDER[Math.floor(Math.random() * 5)] : o.kingdom; G.maxHp = G.hp = 2500; G.maxFocus = G.focus = 100; G.kT = 45; G.running = true; G.spawnAcc = 5; G.unbreakable = o.unbreakable;
+    VA.audio.play('horn'); on.callout('Free Fire', KINGDOMS[G.kingdom].name);
+  }
+  function startDemo() { reset('demo'); G.kingdom = VA.KINGDOM_ORDER[Math.floor(Math.random() * 5)]; G.up = { might: 6 }; G.bow = 'swift'; G.arrow = 'fire'; G.maxHp = G.hp = 1e9; G.running = true; }
+
+  function spawn(type, o = {}) {
+    const f = FOES[type], kid = G.kingdom, hs = (o.hpScale || 1) * (kid === 'frost' ? 1.18 : 1);
+    const boost = type === 'boss' && G.wave ? .55 + .16 * (G.wave.n / 5 - 1) : 1;
+    const e = { type, kid, f, x: o.x ?? W + rand(20, 90), lane: rand(0, 1), hp: f.hp * hs * boost, shield: (f.shield || 0) * hs, ph: rand(0, 6), spd: f.speed * rand(.88, 1.12) * (kid === 'dune' ? 1.18 : 1) * (G.wave ? 1 + .014 * (G.wave.n - 1) : 1) * speedK(), stop: f.range ? WALL + f.range * (W < 1200 ? .55 : 1) * rand(.75, 1) : WALL + f.hw * .6 + rand(0, 34), atk: rand(.4, 1), alt: f.fly ? rand(130, 290) : 0, burn: 0, burnD: 0, slow: 0, flash: 0, lunge: 0, stuckA: [], healT: 1, raised: !!o.raised, armor: kid === 'cog' ? 5 : 0 };
+    e.max = e.hp; e.y = gy + 6 + e.lane * 40; if (f.fly) e.stop = WALL - 40 + rand(0, 60);
+    e.shield0 = e.shield;
+    let i = G.enemies.length; while (i > 0 && G.enemies[i - 1].lane > e.lane) i--; G.enemies.splice(i, 0, e);
+    if (type === 'boss') { on.callout(VA.FOE_NAMES[kid].boss, 'approaches your walls'); VA.audio.play('horn'); }
+    return e;
+  }
+  function horde(n) { const m = VA.mixFor(16, G.kingdom); for (let i = 0; i < n; i++) spawn(VA.pickFrom(m), { x: W + rand(20, 480), hpScale: sandScale() }); VA.audio.play('horn'); }
+  const sandScale = () => 1 + G.t / 300;
+
+  // ---- Shooting ----
+  // Angle that lands an arrow of speed v on the target. Falls back to max range when out of reach.
+  function solve(v, tx, ty) {
+    const a = archer(), dx = Math.max(tx - a.x, 4), dy = a.y - ty, v2 = v * v, d = v2 * v2 - GRAV * (GRAV * dx * dx + 2 * dy * v2);
+    if (d < 0) return -Math.PI / 4.3;
+    return -Math.atan((v2 - Math.sqrt(d)) / (GRAV * dx));
+  }
+  const PULL = () => (VA.save.settings.scheme === 'pull' ? 125 : 190);
+  function updateAim() {
+    const s = VA.save.settings.scheme, a = archer(), b = BOWS[G.bow];
+    if (G.mode === 'demo') return;
+    if (s === 'auto') { G.ang = solve(b.speed, input.x, input.y); G.pull = 1; }
+    else if (s === 'point') { G.ang = Math.atan2(input.y - a.y, Math.max(input.x - a.x, 1)); G.pull = 1; }
+    else if (input.down && input.ringOk) {
+      const ox = s === 'pull' ? a.x : input.sx, oy = s === 'pull' ? a.y : input.sy, dx = ox - input.x, dy = oy - input.y, d = Math.hypot(dx, dy);
+      G.pull = Math.min(1, d / PULL()); if (d > 8) G.ang = Math.atan2(dy, dx);
+    } else G.pull = 0;
+  }
+  const isDrag = () => VA.save.settings.scheme === 'pull' || VA.save.settings.scheme === 'drag';
+  const shotSpeed = (b, p) => b.speed * (.3 + .7 * p);
+  function release() {
+    if (isDrag() && input.ringOk && !BOWS[G.bow].auto && G.pull > .12) G.queued = { ang: G.ang, pull: G.pull };
+    input.down = false;
+  }
+  function loose(ang, pull) {
+    const b = BOWS[G.bow], a = archer(), pow = clamp(b.dmg / 34, .34, 2.4); let type = G.arrow;
+    const free = G.mode !== 'campaign', cost = ARROWS[type].focus * clamp(b.dmg * b.shots / 34, .3, 2.2);
+    if (cost && !free) { if (G.focus < cost) { type = 'iron'; G.dryT = .5; } else G.focus -= cost; }
+    const v = shotSpeed(b, pull), dmg = b.dmg * (1 + .12 * lvl('might')) * (.45 + .55 * pull), R = G.run;
+    for (let i = 0; i < b.shots; i++) {
+      const an = ang + (b.fan ? (i - (b.shots - 1) / 2) * b.fan : 0) + rand(-b.spread, b.spread), sp = v * rand(.99, 1.01);
+      addArrow({ x: a.x + Math.cos(an) * 34, y: a.y + Math.sin(an) * 34, vx: Math.cos(an) * sp, vy: Math.sin(an) * sp, type, dmg, pow, pierce: (b.pierce || 0) + (type === 'bodkin' ? 4 : 0), size: b.big || 1, mine: true });
+      R.shots++; if (G.mode !== 'demo') VA.save.stats.shots++;
+    }
+    G.kick = 1; G.spinV = 26; VA.audio.play(G.bow === 'ball' ? 'heavy' : 'shoot');
+  }
+  function addArrow(o) { if (G.arrows.length > 420) G.arrows.shift(); o.x0 = o.x; o.age = 0; o.seen = null; o.land = gy + 8 + Math.random() * 38; G.arrows.push(o); }
+
+  function doShooting(dt) {
+    const b = BOWS[G.bow], rate = b.rate * (1 + .08 * lvl('quick')); G.cd -= dt;
+    let want = null;
+    if (G.mode === 'demo') { G.demoT = (G.demoT || 0) - dt; const e = G.enemies.find((q) => q.x < W - 60); if (e && G.demoT <= 0) { G.demoT = .32; G.ang = solve(b.speed, e.x - e.spd * .7, e.y - e.alt - e.f.h * .6); G.pull = 1; loose(G.ang, 1); } return; }
+    if (!isDrag()) { if (input.down || input.tap) want = { ang: G.ang, pull: 1 }; }
+    else if (b.auto) { if (input.down && input.ringOk && G.pull > .2) want = { ang: G.ang, pull: G.pull }; }
+    else if (G.queued) want = G.queued;
+    if (!want) { G.cd = Math.max(G.cd, 0); return; }
+    let n = 0; if (G.cd <= 0) input.tap = false; while (G.cd <= 0 && n++ < 4) { loose(want.ang, want.pull); G.cd += 1 / rate; if (G.queued) { G.queued = null; break; } }
+  }
+
+  // ---- Damage ----
+  function puff(x, y, col, n, sp = 120, life = .5, r = 3) { if (G.parts.length > 520) n = Math.min(n, 1); for (let i = 0; i < n; i++) { const a = rand(0, TAU), s = rand(.2, 1) * sp; G.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - sp * .35, t: life * rand(.6, 1), life, r: r * rand(.6, 1.4), col, g: 380 }); } }
+  function text(x, y, s, col, size = 20) { if (G.texts.length > 36) G.texts.shift(); G.texts.push({ x, y, s, col, size, t: .9 }); }
+  function hurt(e, amt, type, o = {}) {
+    if (e.gone) return;
+    if (e.armor && !o.ap) amt = Math.max(amt * .35, amt - e.armor);
+    const real = Math.min(amt, e.hp); e.hp -= amt; if (!o.quiet) e.flash = .07;
+    G.run.damage += real; if (G.mode !== 'demo') VA.save.stats.damage += real;
+    if (e.hp <= 0) kill(e, type, o);
+  }
+  function kill(e, type, o) {
+    e.gone = true; const R = G.run, S = VA.save.stats, k = KINGDOMS[e.kid], cy = e.y - e.alt - e.f.h * .5, real = G.mode !== 'demo';
+    G.dead.push({ e, x: e.x, y: e.y - e.alt, vx: rand(30, 130) * (o.push || 1), vy: rand(-240, -120), rot: 0, vr: rand(2, 5), t: 1.5, ground: e.y }); if (G.dead.length > 90) G.dead.shift();
+    puff(e.x, cy, k.main, 6, 160); puff(e.x, cy, k.trim, 3, 160);
+    if (e.type === 'boss' || e.type === 'siege') boomFx(e.x, cy, e.type === 'boss' ? 190 : 100);
+    if (!real) return;
+    G.combo++; G.comboT = 2.6; R.combo = Math.max(R.combo, G.combo); S.combo = Math.max(S.combo, G.combo);
+    const c = { 10: 'On a roll', 25: 'Rampage', 50: 'Unstoppable', 100: 'Legendary', 200: 'Pure vibes', 500: 'One-archer army' }[G.combo]; if (c) { on.callout(c, `${G.combo} kill streak`, true); VA.audio.play('combo'); }
+    R.kills++; S.kills++; R.recent.push(G.t); if (e.type === 'boss') { R.bosses++; S.bosses++; }
+    S.byArrow[type] = (S.byArrow[type] || 0) + 1; S.byKingdom[e.kid] = (S.byKingdom[e.kid] || 0) + 1; S.byFoe[e.type] = (S.byFoe[e.type] || 0) + 1;
+    if (G.mode === 'campaign') { const g = Math.max(1, Math.round(e.f.gold * (1 / (1 + .035 * (G.wave.n - 1))) * (e.raised ? .5 : 1) * (1 + .12 * lvl('bounty')) * (1 + Math.min(G.combo, 50) * .006))); R.gold += g; if (g >= 8) text(e.x, cy - 26, `+${g}`, '#ffd25e', 18); }
+    if (e.kid === 'grave' && !e.raised && (e.type === 'grunt' || e.type === 'runner' || e.type === 'shield') && Math.random() < .22) G.revive.push({ t: 1.3, x: e.x, type: e.type, s: e.max / e.f.hp });
+  }
+  function boomFx(x, y, r) { G.bolts.push({ boom: true, x, y, r, t: .32, life: .32 }); puff(x, y, '#ffb347', 12, r * 3.4, .5, 4); puff(x, y, '#5a5059', 7, r * 1.8, .9, 7); shake(r * .035); VA.audio.play('boom'); }
+  function shake(v) { if (VA.save.settings.shake && !reduced.matches) G.shake = Math.min(14, G.shake + v); }
+  function explode(x, y, r, dmg, type) {
+    boomFx(x, y, r);
+    for (const e of G.enemies) { const ey = e.y - e.alt - e.f.h * .45, d = Math.hypot(e.x - x, ey - y) - e.f.hw; if (d < r) { const m = dmg * (1 - .5 * clamp(d / r, 0, 1)); if (e.shield > 0) { e.shield -= m * 1.6; hurt(e, m * .5, type, { push: 2.4 }); } else hurt(e, m, type, { push: 2.4 }); } }
+  }
+  function special(a, x, y, e) {
+    const m = 1 + .12 * lvl('might'), p = a.pow;
+    if (a.type === 'powder') explode(x, y, 74 + 26 * Math.min(p, 1.6), 44 * p * m, 'powder');
+    else if (a.type === 'venom') { const near = G.clouds.find((c) => Math.abs(c.x - x) < 34); if (near) { near.t = 3.4; near.d = Math.min(near.d + 4 * p * m, 42 * m); } else { G.clouds.push({ x, y: Math.min(y + 14, gy + 24), r: 78, t: 3.4, d: 17 * Math.max(p, .5) * m }); if (G.clouds.length > 14) G.clouds.shift(); } }
+    else if (a.type === 'void') { if (!G.wells.some((w) => Math.abs(w.x - x) < 110) && G.wells.length < 4) { G.wells.push({ x, y: gy - 50, t: 1.5, d: 34 * Math.max(p, .6) * m }); VA.audio.play('void'); } }
+    else if (a.type === 'volt' && e) {
+      let cur = e, cx = x, cy = y; const seen = new Set([e]); VA.audio.play('zap');
+      for (let i = 0; i < 4; i++) { let best = null, bd = 190; for (const q of G.enemies) { if (q.gone || seen.has(q)) continue; const d = Math.hypot(q.x - cur.x, (q.y - q.alt) - (cur.y - cur.alt)); if (d < bd) { bd = d; best = q; } } if (!best) break; const ny = best.y - best.alt - best.f.h * .5; G.bolts.push({ x: cx, y: cy, x2: best.x, y2: ny, t: .16, life: .16 }); hurt(best, 24 * Math.max(p, .4) * m, 'volt', { ap: true }); seen.add(best); cur = best; cx = best.x; cy = ny; }
+    }
+  }
+  function strike(a, e) {
+    const f = e.f, ey = e.y - e.alt, rel = (ey - a.y) / f.h, head = !f.fly && e.type !== 'siege' && rel > .72; (a.seen ||= new Set()).add(e);
+    const R = G.run, S = VA.save.stats, real = G.mode !== 'demo' && a.mine;
+    if (a.mine && !a.counted) { a.counted = true; R.hits++; if (real) S.hits++; const d = (a.x - a.x0) / 18; if (d > R.longest) R.longest = d; if (real && d > S.longest) S.longest = d; }
+    const steep = a.vy > Math.abs(a.vx) * 1.4;
+    if (e.shield > 0 && !head && !steep && a.type !== 'bodkin') {
+      e.shield -= a.dmg; VA.audio.play('clank'); puff(a.x, a.y, '#f4e7c0', 3, 120, .25, 2);
+      if (e.shield <= 0) { e.lunge = 0; puff(e.x - 14, ey - 30, KINGDOMS[e.kid].trim, 8, 200); }
+      if (a.type !== 'iron') special(a, a.x, a.y, e); return a.pierce-- <= 0;
+    }
+    let d = a.dmg; if (head) { d *= 1.8 + .3 * lvl('eagle'); if (a.mine) { R.heads++; if (real) S.heads++; } VA.audio.play('head'); if (a.mine && G.t - (G.headT || 0) > .45) { G.headT = G.t; text(e.x, ey - f.h - 18, 'Headshot', '#fff3cf', 16); } } else VA.audio.play('hit');
+    if (a.type === 'fire') { e.burn = 3; e.burnD = Math.max(e.burnD, 13 * Math.max(a.pow, .45) * (1 + .12 * lvl('might'))); }
+    if (a.type === 'frost' && e.kid !== 'frost') e.slow = 2.6; else if (a.type === 'frost') e.slow = 1.2;
+    if (e.stuckA.length < (G.enemies.length > 120 ? 1 : 4)) e.stuckA.push({ x: a.x - e.x + rand(-3, 6), y: a.y - ey, r: Math.atan2(a.vy, a.vx), type: a.type });
+    if (e.type !== 'boss' && e.type !== 'siege' && e.type !== 'brute') e.x += Math.min(7, a.dmg * .07) * a.size;
+    puff(a.x, a.y, KINGDOMS[e.kid].main, 2, 90, .3, 2.4);
+    hurt(e, d, a.type, { ap: a.type === 'bodkin' || a.type === 'volt', push: a.size }); special(a, a.x, a.y, e);
+    return a.pierce-- <= 0;
+  }
+  function castleHit(d, x, y) {
+    G.hurt = G.unbreakable ? 0 : .7; puff(x, y, '#a79f93', 4, 130, .5, 3); VA.audio.play('wall'); shake(d * .07);
+    if (G.unbreakable || G.mode === 'demo') return; G.hp -= d;
+    if (G.hp <= 0 && !G.over) { G.hp = 0; G.over = true; G.overT = 1.8; for (let i = 0; i < 5; i++) boomFx(TX + rand(-120, 90), gy - rand(30, 260), 90); }
+  }
+
+  // ---- Abilities ----
+  function ability(id) {
+    if (!G.running || G.over || G.abil[id] > 0 || G.mode === 'demo') return false;
+    G.abil[id] = VA.ABILITIES[id].cd * (G.mode === 'sandbox' ? .3 : 1);
+    if (id === 'storm') { G.stormT = 3.2; VA.audio.play('horn'); }
+    if (id === 'freeze') { G.freezeT = 4; G.flashIce = 1; VA.audio.play('freeze'); }
+    if (id === 'mend') { G.hp = Math.min(G.maxHp, G.hp + G.maxHp / 3); puff(TX, gy - 150, '#7fe08a', 26, 260, .9, 4); VA.audio.play('win'); }
+    return true;
+  }
+
+  // ---- Step ----
+  function step(dt) {
+    G.t += dt; const R = G.run; if (G.mode !== 'demo') { R.time += dt; VA.save.stats.time += dt; }
+    if (G.over) { G.overT -= dt; if (G.overT <= 0) { G.running = false; on.fallen(); return; } }
+    updateAim(); if (!G.over) doShooting(dt);
+    G.kick = Math.max(0, G.kick - dt * 9); G.spinV *= Math.pow(.12, dt); G.spin += G.spinV * dt; G.shake *= Math.pow(.002, dt); G.hurt = Math.max(0, G.hurt - dt * 3); G.dryT = Math.max(0, G.dryT - dt); G.flashIce = Math.max(0, (G.flashIce || 0) - dt * 2);
+    if (G.comboT > 0 && (G.comboT -= dt) <= 0) G.combo = 0;
+    G.focus = Math.min(G.maxFocus, G.focus + dt * (9 + 2 * lvl('focus'))); if (!G.over && G.hp < G.maxHp) G.hp = Math.min(G.maxHp, G.hp + lvl('mason') * G.maxHp * .0022 * dt);
+    for (const k in G.abil) G.abil[k] = Math.max(0, G.abil[k] - dt);
+    while (R.recent.length && R.recent[0] < G.t - 60) R.recent.shift();
+
+    // Spawning
+    if (G.mode === 'campaign') {
+      const q = G.wave.queue; while (G.qi < q.length && q[G.qi].t <= G.t) spawn(q[G.qi++].type, { hpScale: G.wave.hpScale });
+      if (G.qi >= q.length && !G.enemies.length && !G.revive.length && !G.over) { G.clearT += dt; if (G.clearT > 1.4) { G.running = false; on.waveClear(); return; } } else G.clearT = 0;
+    } else if (G.mode === 'sandbox') {
+      const I = VA.INTENSITY[G.opt.intensity]; if (G.enemies.length < I.cap) { G.spawnAcc += dt * I.rate * (1 + Math.min(1, G.t / 300)); const m = VA.mixFor(Math.min(20, 3 + G.t / 9), G.kingdom); while (G.spawnAcc > 0) { const t = VA.pickFrom(m); G.spawnAcc -= FOES[t].w; spawn(t, { hpScale: sandScale() }); } }
+      if (G.opt.kingdom === 'mixed' && (G.kT -= dt) <= 0) { G.kT = 45; G.kingdom = VA.KINGDOM_ORDER[(VA.KINGDOM_ORDER.indexOf(G.kingdom) + 1) % 5]; on.callout(KINGDOMS[G.kingdom].name, 'join the siege'); VA.audio.play('horn'); }
+    } else { G.spawnAcc += dt * 1.1; while (G.spawnAcc > 0) { const t = VA.pickFrom({ grunt: 4, runner: 2, shield: 1, archer: 1, rider: 1, brute: .4, flyer: 1 }); G.spawnAcc -= FOES[t].w; spawn(t); } }
+    for (let i = G.revive.length - 1; i >= 0; i--) { const r = G.revive[i]; if ((r.t -= dt) <= 0) { const e = spawn(r.type, { x: r.x, hpScale: r.s * .5, raised: true }); e.max = e.hp; e.shield = 0; puff(r.x, gy, '#7fe0a0', 9, 120, .7); G.revive.splice(i, 1); } }
+
+    // Storm
+    if (G.stormT > 0) { G.stormT -= dt; G.stormAcc += dt * 46; while (G.stormAcc > 1) { G.stormAcc--; addArrow({ x: rand(WALL - 60, W - 40), y: Math.max(-60, gy - 1000), vx: rand(90, 160), vy: 900, type: Math.random() < .35 ? 'fire' : 'iron', dmg: 34 * (1 + .12 * lvl('might')), pow: .8, pierce: 1, size: 1.1 }); } }
+
+    // Garrison
+    const gn = lvl('garrison'); for (let i = 0; i < gn; i++) { G.gT ||= []; G.gT[i] = (G.gT[i] ?? rand(0, 1.5)) - dt; if (G.gT[i] <= 0 && G.enemies.length) { const e = G.enemies[Math.floor(Math.random() * G.enemies.length)]; if (e.x < W - 40) { const x = TX + 82 - i * 34, y = gy - 175, T = clamp((e.x - x) / 900, .35, 1.3), tx = e.x - (e.x > e.stop ? e.spd * T : 0), ty = e.y - e.alt - e.f.h * .55; addArrow({ x, y, vx: (tx - x) / T, vy: (ty - y) / T - GRAV * T / 2, type: 'iron', dmg: 13 * (1 + .12 * lvl('might')), pow: .4, pierce: 0, size: .8 }); G.gT[i] = rand(1.2, 1.8); } } }
+
+    // Arrows (swept in small sub-steps so fast bolts never tunnel)
+    for (let i = G.arrows.length - 1; i >= 0; i--) {
+      const a = G.arrows[i]; a.age += dt; a.vy += GRAV * dt; const sp = Math.hypot(a.vx, a.vy) * dt, n = Math.max(1, Math.ceil(sp / 14)), hx = a.vx * dt / n, hy = a.vy * dt / n; let done = false;
+      if (a.type === 'split' && !a.child && a.age > .1 && (a.vy > 120 || a.age > .55)) { for (let j = 0; j < 6; j++) addArrow({ x: a.x, y: a.y, vx: a.vx * (1 + (j - 2.5) * .075), vy: a.vy + rand(-50, 50), type: 'split', child: true, dmg: a.dmg * .55, pow: a.pow, pierce: 0, size: a.size * .75, mine: a.mine, counted: j > 0 }); puff(a.x, a.y, '#ff9ec4', 6, 160, .3, 2.5); G.arrows.splice(G.arrows.indexOf(a), 1); continue; }
+      for (let s = 0; s < n && !done; s++) {
+        a.x += hx; a.y += hy;
+        if (a.y > gy - 330) for (const e of G.enemies) { if (e.gone || Math.abs(e.x - a.x) > e.f.hw + 4) continue; const ey = e.y - e.alt; if (a.y > ey + 3 || a.y < ey - e.f.h - 4 || (a.seen && a.seen.has(e))) continue; if (strike(a, e)) { done = true; break; } }
+        if (!done && a.y >= a.land) { done = true; if (a.type !== 'iron' && a.type !== 'split') special(a, a.x, gy + 10, null); if (a.type !== 'powder') { G.stuck.push({ x: a.x, y: a.land, r: Math.atan2(a.vy, a.vx), type: a.type, t: 7, size: a.size }); if (G.stuck.length > 220) G.stuck.shift(); } puff(a.x, a.land, KINGDOMS[G.kingdom].ground[1], 2, 60, .3, 2.4); }
+      }
+      if (done || a.x > W + 300 || a.x < -200) { const j = G.arrows.indexOf(a); if (j >= 0) G.arrows.splice(j, 1); }
+    }
+
+    // Enemies
+    const frozen = G.freezeT > 0; if (frozen) G.freezeT -= dt;
+    for (const w of G.wells) { w.t -= dt; for (const e of G.enemies) { const d = w.x - e.x; if (Math.abs(d) < 260 && e.type !== 'boss') { e.x += clamp(d * 3.2, -260, 260) * dt; if (Math.abs(d) < 90) hurt(e, w.d * dt, 'void', { quiet: true, ap: true }); } } }
+    for (const c of G.clouds) { c.t -= dt; for (const e of G.enemies) if (!e.f.fly && Math.abs(e.x - c.x) < c.r) hurt(e, c.d * dt, 'venom', { quiet: true, ap: true }); }
+    for (const e of G.enemies) {
+      if (e.gone) continue; e.flash = Math.max(0, e.flash - dt); e.slow = Math.max(0, e.slow - dt); e.lunge = Math.max(0, e.lunge - dt * 4);
+      if (e.burn > 0) { e.burn -= dt; hurt(e, e.burnD * dt, 'fire', { quiet: true, ap: true }); if (Math.random() < dt * 9) G.parts.push({ x: e.x + rand(-9, 9), y: e.y - e.alt - rand(8, e.f.h), vx: 0, vy: -50, t: .4, life: .4, r: 3.6, col: Math.random() < .5 ? '#ff7a2f' : '#ffd25e', g: -80 }); if (e.gone) continue; } else e.burnD = 0;
+      if (frozen) continue;
+      const k = e.slow > 0 ? .45 : 1;
+      if (e.f.heal && (e.healT -= dt) <= 0) { e.healT = 1; for (const q of G.enemies) if (q !== e && !q.gone && Math.abs(q.x - e.x) < 150 && q.hp < q.max) { q.hp = Math.min(q.max, q.hp + e.f.heal); G.parts.push({ x: q.x, y: q.y - q.f.h, vx: 0, vy: -40, t: .6, life: .6, r: 3, col: '#9dffb8', g: 0 }); } }
+      if (e.x > e.stop) { e.x -= e.spd * k * dt; e.ph += e.spd * k * dt * .115 / Math.sqrt(e.f.s); if (e.f.fly) e.ph += dt * 5; }
+      else if ((e.atk -= dt * k) <= 0) {
+        e.lunge = 1; e.atk = e.f.rate || 1.25; const d = e.f.dmg * (G.wave ? 1 + .035 * (G.wave.n - 1) : 1.3);
+        if (e.f.range) { const T = e.type === 'siege' ? 1.5 : .95, x = e.x - 16, y = e.y - e.f.h * .8, tx = TX + rand(-40, 80), ty = gy - rand(50, 200); G.shots.push({ x, y, vx: (tx - x) / T, vy: (ty - y) / T - GRAV * T / 2, t: T, d, big: e.type === 'siege', kid: e.kid, magic: e.type === 'shaman' }); }
+        else castleHit(d, WALL - 4, e.y - e.alt - e.f.h * .5);
+      } else if (e.f.fly) e.ph += dt * 10;
+    }
+    for (let i = G.shots.length - 1; i >= 0; i--) { const s = G.shots[i]; s.vy += GRAV * dt; s.x += s.vx * dt; s.y += s.vy * dt; if ((s.t -= dt) <= 0) { castleHit(s.d, s.x, s.y); G.shots.splice(i, 1); } }
+    for (let i = G.dead.length - 1; i >= 0; i--) { const d = G.dead[i]; d.t -= dt; if (d.y < d.ground || d.vy < 0) { d.vy += 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot = Math.min(1.5, d.rot + d.vr * dt); if (d.y >= d.ground) { d.y = d.ground; d.vy = 0; } } else d.rot = Math.min(1.55, d.rot + dt * 5); if (d.t <= 0) G.dead.splice(i, 1); }
+    compact(G.enemies, (e) => !e.gone); compact(G.wells, (w) => w.t > 0); compact(G.clouds, (c) => c.t > 0); compact(G.bolts, (b) => (b.t -= dt) > 0); compact(G.stuck, (s) => (s.t -= dt) > 0); compact(G.texts, (t) => { t.y -= 46 * dt; return (t.t -= dt) > 0; });
+    compact(G.parts, (p) => { p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; return (p.t -= dt) > 0; });
+  }
+  function compact(arr, keep) { let j = 0; for (let i = 0; i < arr.length; i++) if (keep(arr[i])) arr[j++] = arr[i]; arr.length = j; }
+
+  // ---- Render ----
+  function render() {
+    const px = scale * dpr, key = `${G.kingdom}|${W}|${H}|${gy}|${px}`; if (key !== bgKey) { bgKey = key; bg = A.scenery(W, H, gy, G.kingdom, px); }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(bg, 0, 0);
+    const sx = (Math.random() - .5) * G.shake, sy = (Math.random() - .5) * G.shake; ctx.setTransform(px, 0, 0, px, sx * px, sy * px);
+    const base = ctx.getTransform(), at = (x, y, r, s) => { ctx.setTransform(base); ctx.translate(x, y); if (r) ctx.rotate(r); if (s && s !== 1) ctx.scale(s, s); }, back = () => ctx.setTransform(base);
+    drawCastle(at, back);
+    // shadows
+    ctx.fillStyle = 'rgba(15,10,25,.26)'; ctx.beginPath(); for (const e of G.enemies) { const r = e.f.hw * (e.f.fly ? .6 : 1.05); ctx.moveTo(e.x + r, e.y + 1); ctx.ellipse(e.x, e.y + 1, r, 4 + r * .1, 0, 0, TAU); } ctx.fill();
+    for (const s of G.stuck) { ctx.globalAlpha = Math.min(1, s.t); at(s.x, s.y + 4, s.r, s.size * .9); ctx.drawImage(A.arrowSprite(s.type), 0, 0, 124, 48, -62, -12, 62, 24); } ctx.globalAlpha = 1;
+    for (const d of G.dead) { const sp = A.sprite(d.e.kid, d.e.type, true); ctx.globalAlpha = clamp(d.t * 1.6, 0, 1); at(d.x, d.y, d.rot); ctx.drawImage(sp.frames[0], -sp.W, -sp.U, sp.w, sp.h); } ctx.globalAlpha = 1; back();
+    for (const e of G.enemies) {
+      const sp = A.sprite(e.kid, e.type, e.shield0 > 0 && e.shield <= 0), fr = ((Math.floor(e.ph / TAU * A.FR) % A.FR) + A.FR) % A.FR, y = e.y - e.alt + (e.f.fly ? Math.sin(G.t * 3 + e.lane * 9) * 6 : 0); let x = e.x - Math.sin(e.lunge * Math.PI) * 9;
+      if (x > W + 150) continue;
+      ctx.drawImage(e.flash > 0 ? sp.white[fr] : sp.frames[fr], x - sp.W, y - sp.U, sp.w, sp.h);
+      if (G.freezeT > 0 || e.slow > 0) { ctx.fillStyle = 'rgba(150,225,255,.5)'; ctx.beginPath(); ctx.ellipse(x, y - 3, e.f.hw * 1.2, 8, 0, 0, TAU); ctx.fill(); if (G.freezeT > 0) { ctx.globalAlpha = .4; ctx.fillStyle = '#c4f1ff'; ctx.beginPath(); const h = e.f.h * 1.05, w = e.f.hw * 1.15; ctx.moveTo(x - w, y); ctx.lineTo(x - w * .8, y - h * .8); ctx.lineTo(x, y - h); ctx.lineTo(x + w * .8, y - h * .75); ctx.lineTo(x + w, y); ctx.fill(); ctx.globalAlpha = 1; } }
+      for (const s of e.stuckA) { at(x + s.x, y + s.y, s.r, .8); ctx.drawImage(A.arrowSprite(s.type), 0, 0, 116, 48, -56, -12, 58, 24); } if (e.stuckA.length) back();
+      if (e.hp < e.max && e.type !== 'boss') { const w = Math.min(60, e.f.hw * 2), hy = y - e.f.h - 13; ctx.fillStyle = 'rgba(20,14,24,.75)'; ctx.fillRect(x - w / 2 - 1, hy - 1, w + 2, 6); ctx.fillStyle = e.hp / e.max > .5 ? '#8ddb62' : e.hp / e.max > .25 ? '#ffc443' : '#ff5a45'; ctx.fillRect(x - w / 2, hy, w * clamp(e.hp / e.max, 0, 1), 4); }
+    }
+    for (const c of G.clouds) { ctx.globalAlpha = Math.min(1, c.t) * .3; ctx.fillStyle = '#9be348'; for (let i = 0; i < 6; i++) { const a = G.t * .7 + i * 1.7; ctx.beginPath(); ctx.arc(c.x + Math.sin(a) * c.r * .6, c.y - 18 + Math.cos(a * 1.3) * 13, 26 + (i % 3) * 7, 0, TAU); ctx.fill(); } } ctx.globalAlpha = 1;
+    for (const w of G.wells) { const s = Math.min(1, w.t * 2); for (let i = 0; i < 4; i++) { ctx.strokeStyle = i % 2 ? '#b06cff' : '#e0c4ff'; ctx.globalAlpha = .75 * s; ctx.lineWidth = 4 - i * .7; ctx.beginPath(); ctx.ellipse(w.x, w.y, (24 + i * 17) * s, (15 + i * 11) * s, G.t * 5 + i, 0, 4.4); ctx.stroke(); } ctx.globalAlpha = 1; A.disc(ctx, w.x, w.y, 17 * s, '#160a24', 0); }
+    // arrows in flight
+    for (const a of G.arrows) { const r = Math.atan2(a.vy, a.vx); at(a.x, a.y, r, a.size); if (a.type !== 'iron') { ctx.globalAlpha = .35; ctx.fillStyle = ARROWS[a.type].color; ctx.beginPath(); ctx.moveTo(-8, -4); ctx.lineTo(-96, 0); ctx.lineTo(-8, 4); ctx.fill(); ctx.globalAlpha = 1; } ctx.drawImage(A.arrowSprite(a.type), -62, -12, 75, 24); } back();
+    for (const s of G.shots) { if (s.big) A.disc(ctx, s.x, s.y, 10, s.kid === 'frost' ? '#bfeaff' : s.kid === 'cog' ? '#3a3a40' : '#8b8791', 2); else if (s.magic) { A.disc(ctx, s.x, s.y, 6, KINGDOMS[s.kid].trim, 1.5); } else { at(s.x, s.y, Math.atan2(s.vy, s.vx), .75); ctx.drawImage(A.arrowSprite('iron'), -62, -12, 75, 24); back(); } }
+    for (const b of G.bolts) { const k = b.t / b.life; if (b.boom) { ctx.globalAlpha = k; A.disc(ctx, b.x, b.y, b.r * (1.05 - k * .5), '#ffb347', 0); A.disc(ctx, b.x, b.y, b.r * (.7 - k * .3), '#fff1c4', 0); } else { ctx.globalAlpha = k; for (const [w, c] of [[7, '#6fa8ff'], [2.5, '#fff']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(b.x, b.y); for (let i = 1; i < 5; i++) ctx.lineTo(b.x + (b.x2 - b.x) * i / 5 + rand(-9, 9), b.y + (b.y2 - b.y) * i / 5 + rand(-9, 9)); ctx.lineTo(b.x2, b.y2); ctx.stroke(); } } } ctx.globalAlpha = 1;
+    for (const p of G.parts) { ctx.globalAlpha = clamp(p.t / p.life, 0, 1); ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
+    ctx.textAlign = 'center'; ctx.lineJoin = 'round'; for (const t of G.texts) { ctx.globalAlpha = clamp(t.t * 2, 0, 1); ctx.font = `800 ${t.size / Math.min(1, scale * 1.5)}px "Trebuchet MS", system-ui, sans-serif`; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(20,14,24,.85)'; ctx.strokeText(t.s, t.x, t.y); ctx.fillStyle = t.col; ctx.fillText(t.s, t.x, t.y); } ctx.globalAlpha = 1;
+    if (G.mode !== 'demo' && G.running) drawAim();
+    ctx.setTransform(px, 0, 0, px, 0, 0);
+    if (G.hurt > 0 && G.mode !== 'demo') { const g = ctx.createLinearGradient(0, 0, W * .35, 0); g.addColorStop(0, `rgba(220,40,30,${.3 * G.hurt})`); g.addColorStop(1, 'rgba(220,40,30,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W * .35, H); }
+    if (G.flashIce > 0) { ctx.fillStyle = `rgba(190,235,255,${G.flashIce * .5})`; ctx.fillRect(0, 0, W, H); }
+  }
+  function drawCastle(at, back) {
+    ctx.fillStyle = 'rgba(15,10,25,.25)'; ctx.beginPath(); ctx.ellipse(TX - 10, gy + 20, 185, 16, 0, 0, TAU); ctx.fill();
+    ctx.drawImage(cast.cv, TX - cast.ox, gy + 18 - cast.oy, cast.w, cast.h);
+    const wv = Math.sin(G.t * 3) * 5; for (const [x, y] of [[TX - 120, gy - 200], [TX - 50, gy - 272]]) { ctx.strokeStyle = '#2b2230'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 58); ctx.stroke(); A.poly(ctx, [[x, y - 58], [x - 19, y - 54 + wv * .4], [x - 40, y - 56 - wv], [x - 33, y - 44 - wv * .6], [x - 40, y - 34 - wv], [x - 19, y - 32 + wv * .4], [x, y - 34]], '#2c7a78', 2); }
+    const f = G.hp / G.maxHp; if (f < .7) { ctx.strokeStyle = 'rgba(25,16,24,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(TX + 80, gy - 90); ctx.lineTo(TX + 60, gy - 66); ctx.lineTo(TX + 70, gy - 50); ctx.moveTo(TX + 30, gy - 150); ctx.lineTo(TX + 12, gy - 132); ctx.lineTo(TX + 22, gy - 108); if (f < .4) { ctx.moveTo(TX - 90, gy - 150); ctx.lineTo(TX - 110, gy - 110); ctx.lineTo(TX - 95, gy - 84); ctx.moveTo(TX - 20, gy - 230); ctx.lineTo(TX, gy - 205); ctx.lineTo(TX - 14, gy - 180); } ctx.stroke(); }
+    if (f < .4 && Math.random() < .3 && G.running) G.parts.push({ x: TX + rand(-120, 80), y: gy - rand(110, 200), vx: rand(-10, 10), vy: -70, t: 1.3, life: 1.3, r: 11, col: 'rgba(60,50,60,.6)', g: -20 });
+    for (let i = 0; i < lvl('garrison'); i++) { at(TX + 78 - i * 34, gy - 126, 0, .82); A.guard(ctx); } back();
+    const a = archer(), b = BOWS[G.bow], drag = isDrag() && G.mode !== 'demo'; at(a.x - Math.cos(G.ang) * G.kick * 4, a.y - Math.sin(G.ang) * G.kick * 4, 0, 1.12);
+    const draw = drag ? (input.down ? G.pull : 0) : b.auto ? .35 : clamp(1 - G.cd * b.rate, 0, 1) * (input.down || G.mode === 'demo' ? 1 : .4);
+    A.hero(ctx, G.bow, G.ang, draw, G.spin, G.cd <= .12 || b.auto ? G.arrow : null); back();
+    // parapet in front of the archer
+    ctx.fillStyle = '#c4bcae'; ctx.strokeStyle = A.INK; ctx.lineWidth = 3; ctx.beginPath(); ctx.rect(TX - 58, gy - 270, 116, 16); ctx.fill(); ctx.stroke();
+  }
+  function drawAim() {
+    const s = VA.save.settings.scheme, a = archer(), drag = isDrag(), b = BOWS[G.bow];
+    if (s === 'pull') { ctx.strokeStyle = input.down && input.ringOk ? '#ffd25e' : 'rgba(255,240,205,.85)'; ctx.lineWidth = 4; ctx.setLineDash([14, 9]); ctx.lineDashOffset = -G.t * 22; ctx.beginPath(); ctx.arc(a.x, a.y, 66 + Math.sin(G.t * 4) * 3, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
+    if (drag && input.down && input.ringOk) {
+      const ox = s === 'pull' ? a.x : input.sx, oy = s === 'pull' ? a.y : input.sy, col = `hsl(${50 - G.pull * 42} 100% 62%)`; ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(20,14,24,.6)'; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(input.x, input.y); ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.stroke(); A.disc(ctx, input.x, input.y, 13, col, 3); if (s === 'drag') A.disc(ctx, ox, oy, 7, '#fff3cf', 3);
+    }
+    if (VA.save.settings.guide && (!drag || (input.down && G.pull > .1))) {
+      const v = shotSpeed(b, drag ? G.pull : 1); let x = a.x, y = a.y, vx = Math.cos(G.ang) * v, vy = Math.sin(G.ang) * v; const n = drag ? 22 : 40, h = .034; ctx.fillStyle = '#fff6de';
+      for (let i = 0; i < n; i++) { x += vx * h; vy += GRAV * h; y += vy * h; if (y > gy + 20) break; if (i < 1) continue; ctx.globalAlpha = .62 * (1 - i / n * .75); ctx.beginPath(); ctx.arc(x, y, 3.6 - i * .04, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
+    }
+    if (!drag) { const { x, y } = input, r = input.down ? 15 : 19; for (const [w, c] of [[6, 'rgba(20,14,24,.65)'], [2.6, input.down ? '#ff8a3c' : '#fff6de']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); for (let i = 0; i < 4; i++) { const q = i * TAU / 4; ctx.moveTo(x + Math.cos(q) * (r - 5), y + Math.sin(q) * (r - 5)); ctx.lineTo(x + Math.cos(q) * (r + 8), y + Math.sin(q) * (r + 8)); } ctx.stroke(); } }
+  }
+
+  // ---- Loop ----
+  let prev = 0, acc = 0, paused = false, slow = 0;
+  function frame(now) {
+    requestAnimationFrame(frame); const d = Math.min(.1, (now - prev) / 1000); prev = now;
+    // Struggling device: drop canvas resolution a notch
+    if (G.running && !paused && dpr > 1) { slow = Math.max(0, slow + (d > .024 ? 1 : -1)); if (slow > 70) { slow = 0; quality *= .75; resize(); } }
+    if (G.running && !paused) { acc += d; let n = 0; while (acc >= 1 / 60 && n++ < 5) { step(1 / 60); acc -= 1 / 60; if (!G.running) break; } if (n >= 5) acc = 0; }
+    render(); on.hud();
+  }
+  return { on, input, render, start() { resize(); requestAnimationFrame(frame); }, resize, startWave, startSandbox, startDemo, release, ability, horde, spawnBoss: () => spawn('boss', { hpScale: sandScale() }), step, setPaused: (v) => { paused = v; acc = 0; input.down = false; }, isPaused: () => paused, isDrag, archer, toWorld: (x, y) => ({ x: x / scale, y: y / scale }), view: () => ({ W, H, gy, scale }) };
+})();

@@ -1,0 +1,41 @@
+# VibeArcher Prelude
+
+A browser archery defence game for desktop and mobile. Hold the tower, choose a bow, pick your arrows and keep five invading kingdoms off your walls. Inspired by the feel of BowMaster Prelude, with original code, art and sound.
+
+## Modes
+
+- **Campaign**: 25 waves across five kingdoms. Earn gold, then buy bows, arrows and upgrades between waves. Losing a wave keeps your gold. After wave 25 you can keep going.
+- **Free Fire**: everything unlocked, no limits. Choose who attacks and how many, call in extra hordes and bosses, or make the walls unbreakable.
+
+## Controls
+
+Pick one under Controls, at any time:
+
+| Scheme | How it works |
+| --- | --- |
+| Aim and Shoot | Point at a target and hold. The arc is worked out for you. |
+| Straight Point | Arrows leave towards your pointer and drop with gravity. |
+| Pull the String | Drag back from the ring on the tower and let go. |
+| Drag Anywhere | The same pull, started anywhere on the screen. |
+
+Fast bows keep firing for as long as you hold.
+
+Keyboard: `1`–`9` arrows, `Q`/`E` or mouse wheel to change bow, `Z` `X` `C` powers, `Space` fire (pointing schemes), `P` pause, `M` mute.
+
+## Running it
+
+There is no build step and there are no dependencies. Open `index.html`, or serve the folder:
+
+```
+python -m http.server 8765
+```
+
+## Code
+
+- `js/data.js`: bows, arrows, enemies, kingdoms, waves, upgrades and saving. Balance changes go here.
+- `js/art.js`: all artwork, drawn in code
+- `js/audio.js`: synthesised sound effects
+- `js/game.js`: simulation and rendering
+- `js/ui.js`: menus, HUD and input
+
+Progress and stats are saved in your browser only.

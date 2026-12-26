@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>VibeArcher Prelude</title>
+<meta name="description" content="Hold the tower. Choose a bow, pick your arrows and defend your castle against five invading kingdoms. Free in the browser, on desktop and mobile.">
+<meta name="theme-color" content="#17131c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-screen="menu">
+<canvas id="stage" aria-label="Battlefield"></canvas>
+
+<div id="hud">
+  <div class="plate vitals">
+    <img id="hudCrest" alt="">
+    <div class="bars">
+      <div class="bar hp" role="img" aria-label="Castle health"><i id="hpFill"></i><b id="hpText"></b></div>
+      <div class="bar fp" role="img" aria-label="Focus"><i id="fpFill"></i><b id="fpText"></b></div>
+    </div>
+  </div>
+  <div class="plate march">
+    <img id="foeCrest" alt="">
+    <div><strong id="waveName"></strong><div class="bar wv"><i id="waveFill"></i></div></div>
+  </div>
+  <div class="tally">
+    <div class="plate counts"><span><b id="kills">0</b><small>kills</small></span><span id="goldBox"><b id="gold" class="gold">0</b><small>gold</small></span><span id="kpmBox"><b id="kpm">0</b><small>per min</small></span><span class="wide"><b id="acc">0%</b><small>accuracy</small></span></div>
+    <button class="sq" id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M7 5v14M17 5v14"/></svg></button>
+  </div>
+</div>
+<div id="bossBar"><span id="bossName"></span><div class="bar"><i id="bossFill"></i></div></div>
+<div id="combo"><b></b><small>streak</small></div>
+<div id="callout" aria-live="polite"><strong></strong><span></span></div>
+<div id="tip"></div>
+<div id="cheats"><button class="btn small" id="hordeBtn">Send horde</button><button class="btn small" id="bossBtn">Send boss</button></div>
+
+<div id="bar">
+  <div class="group bows" id="bows"></div>
+  <div class="group arrows" id="arrows"></div>
+  <div class="group abils" id="abils"></div>
+</div>
+
+<section class="screen" id="menu">
+  <div class="logo" role="img" aria-label="VibeArcher Prelude"><svg id="logo" viewBox="0 0 640 170"></svg></div>
+  <nav class="modes">
+    <button class="mode campaign" id="goCampaign"><img id="campIcon" alt=""><span><strong>Campaign</strong><em id="campNote"></em></span></button>
+    <button class="mode free" id="goFree"><img id="freeIcon" alt=""><span><strong>Free Fire</strong><em>Every bow and arrow unlocked. Just shoot.</em></span></button>
+  </nav>
+  <div class="row"><button class="btn" data-go="controls">Controls</button><button class="btn" data-go="stats">Stats</button><button class="btn" id="fsBtn">Fullscreen</button><button class="btn" data-mute></button></div>
+</section>
+
+<section class="screen" id="setup"><div class="panel">
+  <header><h2>Free Fire</h2><button class="sq" data-go="menu" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="body">
+    <h3>Who's attacking?</h3><div class="crests" id="pickKingdom"></div>
+    <h3>How many of them?</h3><div class="seg" id="pickIntensity"></div>
+    <label class="check"><input type="checkbox" id="pickWalls"><i></i><span>Unbreakable walls<small>The castle never falls, so you can shoot forever.</small></span></label>
+  </div>
+  <footer><button class="btn big" id="startFree">Open the gates</button></footer>
+</div></section>
+
+<section class="screen" id="shop"><div class="panel wide">
+  <header><div><h2 id="shopTitle"></h2><p id="shopSum"></p></div><div class="purse"><i></i><b id="shopGold"></b></div></header>
+  <div class="next"><img id="nextCrest" alt=""><div><strong id="nextName"></strong><p id="nextTrait"></p></div><div class="foes" id="nextFoes"></div></div>
+  <div class="tabs" id="shopTabs"></div>
+  <div class="body goods" id="goods"></div>
+  <footer><button class="btn" id="shopQuit">Menu</button><button class="btn big" id="shopGo"></button></footer>
+</div></section>
+
+<section class="screen" id="controls"><div class="panel wide">
+  <header><h2>Controls</h2><button class="sq" id="ctlClose" aria-label="Done"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="body"><div class="schemes" id="schemes"></div>
+    <div class="toggles"><label class="check"><input type="checkbox" id="optGuide"><i></i><span>Aim guide</span></label><label class="check"><input type="checkbox" id="optShake"><i></i><span>Screen shake</span></label></div>
+    <p class="keys"><kbd>1</kbd>–<kbd>9</kbd> arrows <kbd>Q</kbd><kbd>E</kbd> or wheel: change bow <kbd>Z</kbd><kbd>X</kbd><kbd>C</kbd> powers <kbd>Space</kbd> fire <kbd>P</kbd> pause <kbd>M</kbd> mute</p></div>
+  <footer><button class="btn big" id="ctlDone">Done</button></footer>
+</div></section>
+
+<section class="screen" id="pause"><div class="panel slim">
+  <header><h2>Paused</h2></header>
+  <div class="body stack"><button class="btn big" id="resume">Resume</button><button class="btn" data-go="controls">Controls</button><button class="btn" data-mute></button><button class="btn" id="quit"></button></div>
+</div></section>
+
+<section class="screen" id="result"><div class="panel">
+  <header><div><h2 id="resTitle"></h2><p id="resText"></p></div></header>
+  <div class="body"><div class="tiles" id="resTiles"></div></div>
+  <footer><button class="btn" id="resMenu">Menu</button><button class="btn big" id="resAgain"></button></footer>
+</div></section>
+
+<section class="screen" id="stats"><div class="panel wide">
+  <header><h2>Your record</h2><button class="sq" data-go="menu" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+  <div class="body"><div class="tiles" id="statTiles"></div><div class="charts"><div><h3>Kills by arrow</h3><div id="chArrow"></div></div><div><h3>Kills by kingdom</h3><div id="chKing"></div></div></div></div>
+  <footer><button class="btn" id="wipe">Reset progress</button></footer>
+</div></section>
+
+<script src="js/data.js"></script><script src="js/audio.js"></script><script src="js/art.js"></script><script src="js/game.js"></script><script src="js/ui.js"></script>
+</body>
+</html>
