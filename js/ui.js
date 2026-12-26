@@ -1,7 +1,7 @@
 'use strict';
 // Menus, HUD, input and progression.
 (() => {
-  const $ = (id) => document.getElementById(id), { save, persist, audio, art, game, G, BOWS, ARROWS, ABILITIES, UPGRADES, KINGDOMS } = VA;
+  const $ = (id) => document.getElementById(id), { save, persist, audio, art, game, G, TROOPS, BOWS, ARROWS, ABILITIES, UPGRADES, KINGDOMS } = VA;
   const fmt = (n) => Math.round(n).toLocaleString('en-US'), pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0) + '%';
   const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s`);
   let screen = 'menu', back = 'menu', pending = null, tab = 'bows', tipT;
@@ -39,15 +39,16 @@
   function tip(s) { const t = $('tip'); t.textContent = s; t.classList.add('on'); clearTimeout(tipT); tipT = setTimeout(() => t.classList.remove('on'), 5500); }
   const startCampaign = () => play(() => game.startWave(save.campaign.wave));
   const startFree = () => play(() => game.startSandbox(save.sandbox));
-  function bank() { const c = save.campaign, R = G.run; if (G.mode === 'campaign') { c.gold += R.gold; save.stats.gold += R.gold; R.banked = R.gold; R.gold = 0; c.bow = G.bow; c.arrow = G.arrow; } if (R) save.stats.bestRun = Math.max(save.stats.bestRun, R.kills); persist(); }
+  // Gold is paid out as it is earned. Surviving soldiers return to the barracks.
+  function bank() { const c = save.campaign, R = G.run; if (G.mode === 'campaign') { R.banked = R.gold; const f = game.fieldCounts(); for (const k in f) c.army[k] = (c.army[k] || 0) + f[k]; G.allies.length = 0; delete c.field; c.bow = G.bow; c.arrow = G.arrow; } if (R) save.stats.bestRun = Math.max(save.stats.bestRun, R.kills); persist(); }
   function toMenu() { game.startDemo(); show('menu'); }
 
   game.on.waveClear = () => {
-    const c = save.campaign, n = G.wave.n, bonus = G.wave.bonus; G.run.gold += bonus; bank(); save.stats.waves++; c.wave = n + 1; persist(); audio.play('win');
+    const c = save.campaign, n = G.wave.n, bonus = G.wave.bonus; G.run.gold += bonus; c.gold += bonus; save.stats.gold += bonus; const home = G.allies.length; bank(); G.home = home; save.stats.waves++; c.wave = n + 1; persist(); audio.play('win');
     if (n === VA.LAST_WAVE && !c.won) { c.won = true; persist(); result('The castle stands', 'Five kingdoms came. Five kingdoms went home. You can keep going for as long as you like.', 'To the armory', () => { shopSum(n); show('shop'); }); return; }
     shopSum(n); show('shop');
   };
-  function shopSum(n) { const R = G.run; $('shopTitle').textContent = `Wave ${n} held`; $('shopSum').textContent = `${fmt(R.kills)} kills, ${pct(R.hits, R.shots)} accuracy, ${fmt(R.banked)} gold earned`; }
+  function shopSum(n) { const R = G.run; $('shopTitle').textContent = `Wave ${n} held`; $('shopSum').textContent = `${fmt(R.kills)} kills, ${pct(R.hits, R.shots)} accuracy, ${fmt(R.banked)} gold earned${G.home ? `, ${G.home} soldier${G.home > 1 ? 's' : ''} home safe` : ''}`; }
   game.on.fallen = () => {
     bank(); audio.play('lose');
     if (G.mode === 'sandbox') result('The walls gave out', `You held for ${clock(G.run.time)}.`, 'Go again', () => startFree());
@@ -69,7 +70,19 @@
     [...$('bows').children].forEach((el, i) => { el.dataset.id = bows[i]; el.onclick = () => { if (el.classList.contains('on')) $('bows').classList.toggle('open'); else { setBow(bows[i]); $('bows').classList.remove('open'); } el.blur(); }; });
     [...$('arrows').children].forEach((el, i) => { el.dataset.id = arrows[i]; el.onclick = () => { setArrow(arrows[i]); el.blur(); }; });
     [...$('abils').children].forEach((el, i) => { el.dataset.id = Object.keys(ABILITIES)[i]; el.onclick = () => { game.ability(el.dataset.id); el.blur(); }; });
-    mark();
+    $('army').innerHTML = VA.TROOP_ORDER.map((k) => slot('troop', art.icon('troop', k), TROOPS[k].key, `Deploy ${TROOPS[k].name}: ${TROOPS[k].desc}`).replace('</button>', '<em></em></button>')).join('') + slot('stance', '', 'R', 'Army orders').replace('</button>', '<em></em></button>');
+    [...$('army').children].forEach((el, i) => { const id = VA.TROOP_ORDER[i] || 'stance'; el.dataset.id = id; el.onclick = () => { id === 'stance' ? order() : send(id); el.blur(); }; });
+    memo.stance = ''; mark();
+  }
+  function send(id) {
+    const why = game.deploy(id); if (!why || why === 'no') return; const el = [...$('army').children].find((q) => q.dataset.id === id); el.classList.remove('deny'); void el.offsetWidth; el.classList.add('deny');
+    tip(why === 'full' ? `Your army is full at ${game.armyCap()} soldiers.` : `Not enough gold for a ${TROOPS[id].name}.`);
+  }
+  function order() { G.stance = G.stance === 'hold' ? 'charge' : 'hold'; audio.play(G.stance === 'charge' ? 'horn' : 'click'); if (infoFor && infoFor.dataset.id === 'stance') showInfo('stance', 'stance'); else tip(G.stance === 'charge' ? 'Charge! Your troops push forward.' : 'Hold the line. Your troops stay near the wall.'); }
+  function armyHud(sand) {
+    const n = G.allies.length, cap = game.armyCap(), c = save.campaign, kids = $('army').children; if (!kids.length) return;
+    for (let i = 0; i < 6; i++) { const el = kids[i], id = el.dataset.id, have = c.army[id] || 0, s = sand ? 'Free' : have ? `×${have}` : `${TROOPS[id].price}g`, st = `${s}|${n >= cap || (!sand && !have && c.gold < TROOPS[id].price)}`; if (el._s !== st) { el._s = st; el.lastElementChild.textContent = s; el.classList.toggle('stock', !sand && have > 0); el.classList.toggle('poor', st.endsWith('true')); } }
+    const k = `${G.stance}|${n}`; if (memo.stance !== k) { memo.stance = k; const el = kids[6]; el.firstElementChild.src = art.icon('stance', G.stance); el.lastElementChild.textContent = `${n}/${cap}`; }
   }
   function mark() { for (const el of $('bows').children) el.classList.toggle('on', el.dataset.id === G.bow); for (const el of $('arrows').children) el.classList.toggle('on', el.dataset.id === G.arrow); }
   function setBow(b) { G.bow = b; G.cd = Math.min(G.cd, .15); G.queued = null; audio.play('click'); mark(); flash('bow', b); }
@@ -81,28 +94,30 @@
   const info = $('info'); let infoFor = null, infoT, pressT, pressed = false;
   const meter = (label, v, max, text) => `<div class="mt"><span>${label}</span><div>${Array.from({ length: 6 }, (_, i) => `<i class="${i < Math.max(1, Math.round((v / max) * 6)) ? 'f' : ''}"></i>`).join('')}</div><b>${text}</b></div>`;
   function infoHtml(kind, id, short) {
-    const D = (kind === 'arrow' ? ARROWS : kind === 'bow' ? BOWS : ABILITIES)[id], sym = kind === 'abil' ? '' : `<img src="${art.icon('glyph', id)}" alt="">`, tag = `<span class="tag">${sym}${D.tag}</span>`;
+    if (kind === 'stance') { const go = G.stance === 'charge'; return `<div class="it"><img class="big" src="${art.icon('stance', G.stance)}" alt=""><div><div class="ih"><strong>${go ? 'Charge' : 'Hold the line'}</strong><kbd>R</kbd></div><span class="tag">Current order</span></div></div><p>${go ? 'Troops push out towards the enemy keep.' : 'Troops guard the ground in front of your wall.'} Click to switch.</p><div class="fact"><span>In the field</span><b>${G.allies.length} of ${game.armyCap()}</b></div>`; }
+    const D = (kind === 'troop' ? TROOPS : kind === 'arrow' ? ARROWS : kind === 'bow' ? BOWS : ABILITIES)[id], sym = kind === 'abil' || kind === 'troop' ? '' : `<img src="${art.icon('glyph', id)}" alt="">`, tag = `<span class="tag">${sym}${D.tag}</span>`;
     if (short) return `<div class="ih"><strong>${D.name}</strong>${tag}</div>`;
     const key = kind === 'arrow' ? VA.ARROW_ORDER.filter((a) => G.arrowsOwned.includes(a)).indexOf(id) + 1 : kind === 'bow' ? 'Q / E' : D.key; let rows = '';
-    if (kind === 'bow') { const per = D.dmg * D.shots, rt = D.rate * D.shots; rows = meter('Damage', Math.sqrt(per), Math.sqrt(135), D.shots > 1 ? `${D.dmg} × ${D.shots}` : D.dmg) + meter('Fire rate', Math.sqrt(rt), Math.sqrt(30), `${rt.toFixed(rt < 10 ? 1 : 0)} / sec`); }
+    if (kind === 'troop') { const have = save.campaign.army[id] || 0; rows = meter('Health', Math.sqrt(D.hp), Math.sqrt(420), D.hp) + (D.heal ? meter('Healing', D.heal, 20, `${D.heal} / sec`) : meter('Damage', Math.sqrt(D.dmg), Math.sqrt(36), D.dmg)) + `<div class="fact"><span>Cost</span><b>${G.mode === 'sandbox' ? 'Free in Free Fire' : have ? `${have} in reserve, then ${D.price} gold` : `${D.price} gold`}</b></div>`; }
+    else if (kind === 'bow') { const per = D.dmg * D.shots, rt = D.rate * D.shots; rows = meter('Damage', Math.sqrt(per), Math.sqrt(135), D.shots > 1 ? `${D.dmg} × ${D.shots}` : D.dmg) + meter('Fire rate', Math.sqrt(rt), Math.sqrt(30), `${rt.toFixed(rt < 10 ? 1 : 0)} / sec`); }
     else if (kind === 'arrow') { const c = G.mode === 'sandbox' ? 0 : D.focus * Math.max(.3, Math.min(2.2, BOWS[G.bow].dmg * BOWS[G.bow].shots / 34)); rows = `<div class="fact"><span>Focus</span><b>${c ? `${c.toFixed(c < 10 ? 1 : 0)} per shot with this bow` : D.focus ? 'Unlimited in Free Fire' : 'None, always free'}</b></div>`; }
     else { const cd = D.cd * (G.mode === 'sandbox' ? .3 : 1); rows = `<div class="fact"><span>Recharge</span><b>${Math.round(cd)} seconds</b></div>`; }
     return `<div class="it"><img class="big" src="${art.icon(kind, id)}" alt=""><div><div class="ih"><strong>${D.name}</strong><kbd>${key}</kbd></div>${tag}</div></div><p>${D.desc}${kind === 'abil' ? '.' : ''}</p>${rows}${D.best ? `<div class="fact"><span>Best for</span><b>${D.best}</b></div>` : ''}`;
   }
   function showInfo(kind, id, short) {
-    const el = [...$(kind === 'arrow' ? 'arrows' : kind === 'bow' ? 'bows' : 'abils').children].find((q) => q.dataset.id === id); if (!el || screen !== 'play') return;
+    const el = [...$(kind === 'arrow' ? 'arrows' : kind === 'bow' ? 'bows' : kind === 'abil' ? 'abils' : 'army').children].find((q) => q.dataset.id === id); if (!el || screen !== 'play') return;
     clearTimeout(infoT); infoFor = short ? null : el; info.innerHTML = infoHtml(kind, id, short); info.style.setProperty('--c', art.tint(kind, id)); info.className = short ? 'short on' : 'on';
-    const r = el.getBoundingClientRect(), w = info.offsetWidth, cx = r.left + r.width / 2, x = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2)); info.style.left = x + 'px'; info.style.bottom = innerHeight - r.top + 13 + 'px'; info.style.setProperty('--tip', Math.max(16, Math.min(w - 16, cx - x)) + 'px');
+    const r = el.getBoundingClientRect(), w = info.offsetWidth, cx = r.left + r.width / 2, x = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2)); info.style.left = x + 'px'; const up = r.top > innerHeight / 2; info.style.bottom = up ? innerHeight - r.top + 13 + 'px' : 'auto'; info.style.top = up ? 'auto' : r.bottom + 13 + 'px'; info.classList.toggle('below', !up); info.style.setProperty('--tip', Math.max(16, Math.min(w - 16, cx - x)) + 'px');
     if (short) infoT = setTimeout(hideInfo, 1300);
   }
   function hideInfo() { clearTimeout(infoT); infoFor = null; info.classList.remove('on'); }
   function flash(kind, id) { if (!infoFor && screen === 'play') showInfo(kind, id, true); }
-  for (const [box, kind] of [['bows', 'bow'], ['arrows', 'arrow'], ['abils', 'abil']]) {
+  for (const [box, kind] of [['bows', 'bow'], ['arrows', 'arrow'], ['abils', 'abil'], ['army', 'troop']]) {
     const b = $(box), at = (e) => e.target.closest('.slot');
-    b.addEventListener('pointerover', (e) => { const el = at(e); if (el && e.pointerType === 'mouse' && el !== infoFor) showInfo(kind, el.dataset.id); });
+    b.addEventListener('pointerover', (e) => { const el = at(e); if (el && e.pointerType === 'mouse' && el !== infoFor) showInfo(el.dataset.id === 'stance' ? 'stance' : kind, el.dataset.id); });
     b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideInfo(); });
-    b.addEventListener('focusin', (e) => { const el = at(e); if (el && el.matches(':focus-visible')) showInfo(kind, el.dataset.id); }); b.addEventListener('focusout', () => { if (infoFor && !infoFor.matches(':hover')) hideInfo(); });
-    b.addEventListener('pointerdown', (e) => { const el = at(e); pressed = false; if (el && e.pointerType !== 'mouse') { clearTimeout(pressT); pressT = setTimeout(() => { pressed = true; showInfo(kind, el.dataset.id); }, 320); } });
+    b.addEventListener('focusin', (e) => { const el = at(e); if (el && el.matches(':focus-visible')) showInfo(el.dataset.id === 'stance' ? 'stance' : kind, el.dataset.id); }); b.addEventListener('focusout', () => { if (infoFor && !infoFor.matches(':hover')) hideInfo(); });
+    b.addEventListener('pointerdown', (e) => { const el = at(e); pressed = false; if (el && e.pointerType !== 'mouse') { clearTimeout(pressT); pressT = setTimeout(() => { pressed = true; showInfo(el.dataset.id === 'stance' ? 'stance' : kind, el.dataset.id); }, 320); } });
     for (const ev of ['pointerup', 'pointercancel']) b.addEventListener(ev, (e) => { if (e.pointerType !== 'mouse') { clearTimeout(pressT); if (pressed) hideInfo(); } });
     b.addEventListener('click', (e) => { if (pressed) { pressed = false; e.stopPropagation(); e.preventDefault(); } }, true); // a long press only reads, it does not select
   }
@@ -117,7 +132,7 @@
     $('fpFill').parentNode.style.display = sand ? 'none' : ''; fill('fpFill', G.focus / G.maxFocus); $('fpFill').parentNode.classList.toggle('dry', G.dryT > 0);
     set('waveName', sand ? KINGDOMS[G.kingdom].name : `Wave ${G.wave.n}: ${KINGDOMS[G.kingdom].name}`);
     fill('waveFill', sand ? (G.opt.kingdom === 'mixed' ? G.kT / 45 : 1) : 1 - (G.total - G.qi + G.enemies.length) / G.total);
-    set('kills', fmt(R.kills)); set('gold', fmt(save.campaign.gold + R.gold)); set('kpm', R.time < 60 ? fmt(R.kills / Math.max(R.time, 8) * 60) : fmt(R.recent.length)); set('acc', pct(R.hits, R.shots)); $('goldBox').style.display = sand ? 'none' : ''; $('kpmBox').style.display = sand ? '' : 'none';
+    set('kills', fmt(R.kills)); set('gold', fmt(save.campaign.gold)); armyHud(sand); set('kpm', R.time < 60 ? fmt(R.kills / Math.max(R.time, 8) * 60) : fmt(R.recent.length)); set('acc', pct(R.hits, R.shots)); $('goldBox').style.display = sand ? 'none' : ''; $('kpmBox').style.display = sand ? '' : 'none';
     const cb = $('combo'); cb.classList.toggle('on', G.combo >= 5); if (G.combo !== lastCombo) { if (G.combo > lastCombo && G.combo >= 5) { cb.firstElementChild.textContent = G.combo; cb.classList.remove('pop'); void cb.offsetWidth; cb.classList.add('pop'); } lastCombo = G.combo; }
     const boss = G.enemies.find((e) => e.type === 'boss'); $('bossBar').classList.toggle('on', !!boss); if (boss) { set('bossName', VA.FOE_NAMES[boss.kid].boss); fill('bossFill', boss.hp / boss.max); }
     for (const el of $('abils').children) { const id = el.dataset.id, t = G.abil[id], full = ABILITIES[id].cd * (sand ? .3 : 1), key = Math.ceil(t * 5); if (el._k !== key) { el._k = key; el.style.setProperty('--cd', t / full); el.lastElementChild.textContent = t > 0 ? Math.ceil(t) : ''; el.classList.toggle('ready', t <= 0); } }
@@ -130,15 +145,17 @@
   function drawShop() {
     const c = save.campaign, n = c.wave, k = VA.kingdomForWave(n); $('shopGold').textContent = fmt(c.gold); $('nextCrest').src = art.icon('crest', k); $('nextName').textContent = `Next, wave ${n}: ${KINGDOMS[k].name}`; $('nextTrait').textContent = KINGDOMS[k].trait; $('shopGo').textContent = `Start wave ${n}`;
     const m = VA.mixFor(n, k); $('nextFoes').innerHTML = [...(n % 5 === 0 ? ['boss'] : []), ...Object.keys(m).reverse()].slice(0, 6).map((t) => `<img src="${art.icon('foe', k + ':' + t)}" alt="${VA.FOE_NAMES[k][t]}" title="${VA.FOE_NAMES[k][t]}">`).join('');
-    $('shopTabs').innerHTML = [['bows', 'Bows'], ['arrows', 'Arrows'], ['up', 'Upgrades']].map(([id, l]) => `<button data-t="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('');
+    $('shopTabs').innerHTML = [['bows', 'Bows'], ['arrows', 'Arrows'], ['army', 'Army'], ['up', 'Upgrades']].map(([id, l]) => `<button data-t="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('');
     const card = (id, icon, name, desc, price, cls, pips = '') => `<button class="good ${cls}" data-id="${id}"><img src="${icon}" alt=""><strong><span class="price">${price}</span>${name}</strong><p>${desc}</p>${pips}</button>`, chip = (id, D) => `<span class="tag" style="--c:${art.tint(tab === 'bows' ? 'bow' : 'arrow', id)}"><img src="${art.icon('glyph', id)}" alt="">${D[id].tag}</span>`, coin = (v) => `<i></i>${fmt(v)}`;
     if (tab === 'up') $('goods').innerHTML = Object.entries(UPGRADES).map(([id, u]) => { const l = c.up[id] || 0, mx = l >= u.max, p = upCost(id); return card(id, art.icon('up', id), u.name, u.desc, mx ? 'Maxed' : coin(p), mx ? 'own' : p > c.gold ? 'no' : '', `<div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < l ? 'f' : ''}"></i>`).join('')}</div>`); }).join('');
+    else if (tab === 'army') $('goods').innerHTML = VA.TROOP_ORDER.map((id) => { const t = TROOPS[id], n = c.army[id] || 0; return card(id, art.icon('troop', id), t.name, `<span class="tag" style="--c:#6fd3c9">${t.tag}</span>${t.desc}`, coin(t.price), t.price > c.gold ? 'no' : '', `<div class="stockline">${n ? `${n} ready to deploy` : 'None in reserve'}</div>`); }).join('');
     else { const D = tab === 'bows' ? BOWS : ARROWS, own = c[tab], eq = tab === 'bows' ? c.bow : c.arrow; $('goods').innerHTML = (tab === 'bows' ? VA.BOW_ORDER : VA.ARROW_ORDER).map((id) => { const o = own.includes(id); return card(id, art.icon(tab === 'bows' ? 'bow' : 'arrow', id), D[id].name, `${chip(id, D)}${D[id].desc}`, o ? (eq === id ? 'Equipped' : 'Owned') : coin(D[id].cost), o ? 'own' + (eq === id ? ' eq' : '') : D[id].cost > c.gold ? 'no' : ''); }).join(''); }
   }
   $('shopTabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; audio.play('click'); drawShop(); $('goods').scrollTop = 0; } };
   $('goods').onclick = (e) => {
     const el = e.target.closest('.good'); if (!el) return; const id = el.dataset.id, c = save.campaign, top = $('goods').scrollTop, buy = (p) => { if (c.gold < p) return false; c.gold -= p; audio.play('buy'); return true; };
-    if (tab === 'up') { if ((c.up[id] || 0) < UPGRADES[id].max && buy(upCost(id))) c.up[id] = (c.up[id] || 0) + 1; }
+    if (tab === 'army') { if (!buy(TROOPS[id].price)) return; c.army[id] = (c.army[id] || 0) + 1; }
+    else if (tab === 'up') { if ((c.up[id] || 0) < UPGRADES[id].max && buy(upCost(id))) c.up[id] = (c.up[id] || 0) + 1; }
     else { const D = tab === 'bows' ? BOWS : ARROWS; if (c[tab].includes(id)) audio.play('click'); else if (buy(D[id].cost)) c[tab].push(id); else return; c[tab === 'bows' ? 'bow' : 'arrow'] = id; }
     persist(); drawShop(); $('goods').scrollTop = top;
   };
@@ -167,7 +184,7 @@
 
   // ---- Stats ----
   function drawStats() {
-    const S = save.stats; $('statTiles').innerHTML = tiles([[fmt(S.kills), 'kills'], [pct(S.hits, S.shots), 'accuracy'], [fmt(S.heads), 'headshots'], [fmt(S.combo), 'best streak'], [fmt(S.bestRun), 'most kills in one run'], [fmt(S.longest) + ' m', 'longest shot'], [fmt(S.shots), 'arrows loosed'], [fmt(S.damage), 'damage dealt'], [fmt(S.waves), 'waves held'], [fmt(S.bosses), 'bosses beaten'], [fmt(S.gold), 'gold earned'], [clock(S.time), 'time played']]);
+    const S = save.stats; $('statTiles').innerHTML = tiles([[fmt(S.kills), 'kills'], [pct(S.hits, S.shots), 'accuracy'], [fmt(S.heads), 'headshots'], [fmt(S.combo), 'best streak'], [fmt(S.bestRun), 'most kills in one run'], [fmt(S.longest) + ' m', 'longest shot'], [fmt(S.shots), 'arrows loosed'], [fmt(S.damage), 'damage dealt'], [fmt(S.waves), 'waves held'], [fmt(S.bosses), 'bosses beaten'], [fmt(S.army), 'kills by your army'], [fmt(S.deployed), 'soldiers deployed'], [fmt(S.gold), 'gold earned'], [clock(S.time), 'time played']]);
     const bars = (ids, src, name, ic) => { const mx = Math.max(1, ...ids.map((i) => src[i] || 0)); return ids.map((i) => `<div class="hb"><img src="${ic(i)}" alt=""><span>${name(i)}</span><div><i style="width:${((src[i] || 0) / mx) * 100}%"></i></div><b>${fmt(src[i] || 0)}</b></div>`).join(''); };
     $('chArrow').innerHTML = bars(VA.ARROW_ORDER, S.byArrow, (i) => ARROWS[i].name, (i) => art.icon('arrow', i)); $('chKing').innerHTML = bars(VA.KINGDOM_ORDER, S.byKingdom, (i) => KINGDOMS[i].name.split(' ')[0], (i) => art.icon('crest', i)); $('wipe').textContent = 'Reset progress'; wipeArm = false;
   }
@@ -198,10 +215,12 @@
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'm') return mute();
     if (k === 'p' || k === 'escape') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); else if (k === 'escape' && (screen === 'setup' || screen === 'stats')) show('menu'); return; }
     if (screen !== 'play') return; if (k >= '1' && k <= '9') { const el = $('arrows').children[k - 1]; if (el) setArrow(el.dataset.id); }
-    else if (k === 'q') cycleBow(-1); else if (k === 'e') cycleBow(1); else if (k === ' ') { if (!game.isDrag()) { I.down = true; e.preventDefault(); } } else for (const id in ABILITIES) if (ABILITIES[id].key.toLowerCase() === k) game.ability(id);
+    else if (k === 'q') cycleBow(-1); else if (k === 'e') cycleBow(1); else if (k === ' ') { if (!game.isDrag()) { I.down = true; e.preventDefault(); } } else if (k === 'r') order(); else if (VA.TROOP_ORDER.some((t) => TROOPS[t].key.toLowerCase() === k)) send(VA.TROOP_ORDER.find((t) => TROOPS[t].key.toLowerCase() === k)); else for (const id in ABILITIES) if (ABILITIES[id].key.toLowerCase() === k) game.ability(id);
   });
   addEventListener('keyup', (e) => { if (e.key === ' ' && pid === null) I.down = false; });
-  addEventListener('resize', game.resize); document.addEventListener('visibilitychange', () => { if (document.hidden) { if (screen === 'play') show('pause'); persist(); } }); addEventListener('pagehide', persist);
+  addEventListener('resize', game.resize); document.addEventListener('visibilitychange', () => { if (document.hidden) { if (screen === 'play') show('pause'); keep(); } }); addEventListener('pagehide', keep);
+
+  function keep() { if (G.mode === 'campaign') save.campaign.field = game.fieldCounts(); persist(); delete save.campaign.field; } // remember troops in the field if the page is closed
 
   game.start(); toMenu();
 })();

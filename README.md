@@ -7,6 +7,10 @@ A browser archery defence game for desktop and mobile. Hold the tower, choose a 
 - **Campaign**: 25 waves across five kingdoms. Earn gold, then buy bows, arrows and upgrades between waves. Losing a wave keeps your gold. After wave 25 you can keep going.
 - **Free Fire**: everything unlocked, no limits. Choose who attacks and how many, call in extra hordes and bosses, or make the walls unbreakable.
 
+## Army
+
+Deploy six kinds of troops from your gate: Footman, Guard, Ranger, Cleric, Knight and Champion. In the campaign they cost gold, either recruited ahead of time in the armory or bought mid-battle, and survivors come home after each wave. In Free Fire they are free. Order them to hold the line or charge.
+
 ## Controls
 
 Pick one under Controls, at any time:
@@ -22,7 +26,7 @@ Fast bows keep firing for as long as you hold.
 
 Hover over anything in the action bar (or press and hold on a touch screen) to see what it does.
 
-Keyboard: `1`–`9` arrows, `Q`/`E` or mouse wheel to change bow, `Z` `X` `C` powers, `Space` fire (pointing schemes), `P` pause, `M` mute.
+Keyboard: `1`–`9` arrows, `Q`/`E` or mouse wheel to change bow, `Z` `X` `C` powers, `A` `S` `D` `F` `G` `H` deploy troops, `R` hold or charge, `Space` fire (pointing schemes), `P` pause, `M` mute.
 
 ## Running it
 

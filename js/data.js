@@ -33,6 +33,17 @@ VA.ABILITIES = {
   mend:   { name: 'Mend Walls', tag: 'Restores 33% health',  key: 'C', cd: 50, color: '#7fe08a', desc: 'Repairs a third of the castle' },
 };
 
+// Your army. look = which model to use, block = how many enemies one soldier can hold back.
+VA.TROOPS = {
+  footman:  { name: 'Footman',  key: 'A', look: 'grunt',  tag: 'Front line',    best: 'Cheap bodies to slow a rush',     price: 10,  hp: 75,  dmg: 14, rate: 0.9, speed: 62,  reach: 12,  block: 3, desc: 'A solid sword arm. Send a handful.' },
+  guard:    { name: 'Guard',    key: 'S', look: 'shield', tag: 'Blocks',        best: 'Holding a crowd under your arrows', price: 22, hp: 210, dmg: 9,  rate: 1.1, speed: 50,  reach: 12,  block: 7, desc: 'Big shield, big health. Stops seven at once.' },
+  ranger:   { name: 'Ranger',   key: 'D', look: 'archer', tag: 'Ranged',        best: 'Flyers and backing up a front line', price: 18, hp: 45,  dmg: 17, rate: 1.2, speed: 56,  reach: 470, block: 1, ranged: true, desc: 'Shoots from behind the others.' },
+  cleric:   { name: 'Cleric',   key: 'F', look: 'shaman', tag: 'Heals troops',  best: 'Keeping Guards and Champions alive', price: 30, hp: 65,  dmg: 0,  rate: 1,   speed: 54,  reach: 150, block: 1, heal: 16, desc: 'Heals every soldier standing nearby.' },
+  knight:   { name: 'Knight',   key: 'G', look: 'rider',  tag: 'Charges',       best: 'Siege engines, archers and shamans', price: 45, hp: 170, dmg: 32, rate: 1.1, speed: 150, reach: 16,  block: 4, charge: 3, desc: 'The first hit of a charge does triple damage.' },
+  champion: { name: 'Champion', key: 'H', look: 'brute',  tag: 'Sweeps groups', best: 'Brutes, bosses and thick crowds',   price: 160, hp: 420, dmg: 36, rate: 1.4, speed: 42, reach: 18,  block: 7, sweep: 60, desc: 'A giant with a greatsword. Hits everyone in reach.' },
+};
+VA.TROOP_ORDER = ['footman', 'guard', 'ranger', 'cleric', 'knight', 'champion'];
+
 VA.UPGRADES = {
   might:    { name: 'Might',      max: 12, base: 50,  grow: 1.42, desc: '+12% arrow damage' },
   quick:    { name: 'Quickdraw',  max: 8,  base: 70,  grow: 1.5,  desc: '+8% firing rate' },
@@ -41,6 +52,7 @@ VA.UPGRADES = {
   garrison: { name: 'Garrison',   max: 5,  base: 140, grow: 1.7,  desc: 'Another archer on the wall' },
   eagle:    { name: 'Eagle Eye',  max: 5,  base: 80,  grow: 1.55, desc: '+30% headshot damage' },
   mason:    { name: 'Masons',     max: 5,  base: 70,  grow: 1.5,  desc: 'Castle slowly repairs itself' },
+  drill:    { name: 'Drill',      max: 6,  base: 60,  grow: 1.5,  desc: '+18% troop health and damage' },
   bounty:   { name: 'Bounty',     max: 5,  base: 90,  grow: 1.6,  desc: '+12% gold from kills' },
 };
 
@@ -71,6 +83,7 @@ VA.KINGDOMS = {
     sky: ['#3c4650', '#94826b', '#e3c493'], sun: '#ffdf9c', hills: ['#7b7061', '#5a5249', '#3e3934'], ground: ['#7d7855', '#47442f'], tree: '#33331f',
   },
 };
+VA.KINGDOMS.you = { name: 'Your castle', main: '#2c7a78', dark: '#1d4f50', trim: '#f3e3bd', skin: '#e8bd9b', metal: '#b9c2ca', mount: '#e9dfcd', head: 'none' };
 VA.KINGDOM_ORDER = ['ash', 'frost', 'dune', 'grave', 'cog'];
 
 // w = spawn weight (how much of a wave's budget it eats)
@@ -146,8 +159,8 @@ VA.buildWave = (n) => {
 
 // ---- Save data ----
 const SAVE_KEY = 'vibearcher-prelude-v1';
-VA.freshCampaign = () => ({ wave: 1, gold: 0, bows: ['long'], arrows: ['iron'], up: {}, bow: 'long', arrow: 'iron', won: false });
-VA.freshStats = () => ({ kills: 0, shots: 0, hits: 0, heads: 0, damage: 0, gold: 0, longest: 0, combo: 0, time: 0, waves: 0, bosses: 0, bestRun: 0, byArrow: {}, byKingdom: {}, byFoe: {} });
+VA.freshCampaign = () => ({ wave: 1, gold: 0, bows: ['long'], arrows: ['iron'], up: {}, army: { footman: 3 }, bow: 'long', arrow: 'iron', won: false });
+VA.freshStats = () => ({ kills: 0, shots: 0, hits: 0, heads: 0, damage: 0, gold: 0, longest: 0, combo: 0, time: 0, waves: 0, bosses: 0, bestRun: 0, army: 0, deployed: 0, byArrow: {}, byKingdom: {}, byFoe: {} });
 VA.save = {
   campaign: VA.freshCampaign(), stats: VA.freshStats(),
   settings: { scheme: 'auto', mute: false, shake: true, guide: true },
@@ -157,4 +170,7 @@ try {
   const d = JSON.parse(localStorage.getItem(SAVE_KEY));
   if (d) for (const k in VA.save) Object.assign(VA.save[k], d[k]);
 } catch (e) { /* private mode or damaged save: start fresh */ }
+// Soldiers still on the field when the page was closed go back to the barracks
+for (const k in VA.save.campaign.field || {}) VA.save.campaign.army[k] = (VA.save.campaign.army[k] || 0) + VA.save.campaign.field[k];
+delete VA.save.campaign.field;
 VA.persist = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(VA.save)); } catch (e) { /* storage unavailable */ } };
