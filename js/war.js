@@ -3,7 +3,7 @@
 (() => {
   const { $, show, play, tip, tiles, result, fmt, clock, slot } = VA.ui, { save, persist, audio, art, game, G, TROOPS, KINGDOMS } = VA;
   const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0), W = () => save.war;
-  let tab = 'army';
+  let tab = 'army', ask = null; // ask: the troop whose sale is waiting for a yes
 
   // ---- Shared unit card with a stepper ----
   const unit = (id, icon, name, note, n, less, more, price = '') => `<div class="unit" data-id="${id}"><img src="${icon}" alt=""><div><strong>${name}</strong>${note ? `<small>${note}</small>` : ''}${price}</div><div class="step"><button data-d="-1" aria-label="Fewer ${name}" ${less ? '' : 'disabled'}>−</button><b>${n}</b><button data-d="1" aria-label="More ${name}" ${more ? '' : 'disabled'}>+</button></div></div>`;
@@ -27,23 +27,25 @@
     $('road').innerHTML = VA.KINGDOM_ORDER.map((id, a) => `<div class="${w.battle > a * 3 + 3 ? 'won' : i.kingdom === id && w.battle <= VA.WAR_LAST ? 'now' : ''}"><img src="${art.icon('crest', id)}" alt="${KINGDOMS[id].name}"><p>${[1, 2, 3].map((b) => `<i class="${w.battle > a * 3 + b ? 'f' : w.battle === a * 3 + b ? 'n' : ''}"></i>`).join('')}</p></div>`).join('');
     $('campTabs').innerHTML = [['army', `Army ${n}/${cap}`], ['up', 'Upgrades']].map(([id, l]) => `<button data-t="${id}" class="${id === tab ? 'on' : ''}">${l}</button>`).join('');
     $('campGoods').innerHTML = tab === 'army'
-      ? VA.TROOP_ORDER.map((id) => { const t = TROOPS[id], c = w.army[id] || 0; return unit(id, art.icon('troop', id), t.name, t.best, c, c > 0 && n > 1, n < cap && w.gold >= t.price, coin(t.price, w.gold >= t.price)); }).join('')
+      ? VA.TROOP_ORDER.map((id) => { const t = TROOPS[id], c = w.army[id] || 0, nw = w.fresh[id] || 0, half = Math.floor(t.price / 2); if (ask === id) return `<div class="unit sell" data-id="${id}"><img src="${art.icon('troop', id)}" alt=""><div role="alert"><strong>Sell a ${t.name} for ${half}?</strong><small>A new one costs ${t.price}, so you'd be ${t.price - half} gold down.</small></div><div class="step"><button data-a="no">Keep</button><button data-a="yes">Sell</button></div></div>`; return unit(id, art.icon('troop', id), t.name, t.best, c, c > 0 && n > 1, n < cap && w.gold >= t.price, coin(t.price, w.gold >= t.price) + (nw ? `<small class="new">${nw} new, full refund</small>` : '')); }).join('')
       : Object.entries(VA.WAR_UPS).map(([id, u]) => { const l = w.up[id] || 0, mx = l >= u.max, p = upCost(id); return `<button class="good ${mx ? 'own' : p > w.gold ? 'no' : ''}" data-id="${id}"><img src="${art.icon('up', { arms: 'might', armour: 'walls', command: 'garrison', medics: 'mason', supply: 'bounty' }[id])}" alt=""><strong><span class="price">${mx ? 'Maxed' : `<i></i>${fmt(p)}`}</span>${u.name}</strong><p>${u.desc}</p><div class="pips">${Array.from({ length: u.max }, (_, q) => `<i class="${q < l ? 'f' : ''}"></i>`).join('')}</div></button>`; }).join('');
     $('campGoods').scrollTop = top; $('campGo').textContent = 'March to battle'; $('campGo').disabled = n < 1;
   }
   stepper($('campGoods'), (id, d) => {
     const w = W(), p = TROOPS[id].price, n = sum(w.army);
-    if (d > 0) { if (n >= VA.warCap() || w.gold < p) return false; w.gold -= p; w.army[id] = (w.army[id] || 0) + 1; audio.play('buy'); } else { if (!w.army[id] || n <= 1) return false; w.army[id]--; w.gold += Math.floor(p / 2); audio.play('click'); }
+    if (d > 0) { if (n >= VA.warCap() || w.gold < p) return false; w.gold -= p; ask = null; w.army[id] = (w.army[id] || 0) + 1; w.fresh[id] = (w.fresh[id] || 0) + 1; audio.play('buy'); }
+    else { if (!w.army[id] || n <= 1) return false; audio.play('click'); if (!w.fresh[id]) { ask = id; drawCamp(); return false; } ask = null; w.fresh[id]--; w.army[id]--; w.gold += p; } // new recruits refund in full, veterans need a yes
     persist(); drawCamp(); return true;
   });
+  $('campGoods').addEventListener('click', (e) => { const b = e.target.closest('[data-a]'); if (!b) return; const w = W(), id = ask; ask = null; if (b.dataset.a === 'yes' && id && w.army[id] > 0 && sum(w.army) > 1) { w.army[id]--; w.gold += Math.floor(TROOPS[id].price / 2); persist(); } audio.play('click'); drawCamp(); });
   $('campGoods').addEventListener('click', (e) => { const el = e.target.closest('.good'); if (!el) return; const w = W(), id = el.dataset.id, p = upCost(id); if ((w.up[id] || 0) >= VA.WAR_UPS[id].max || w.gold < p) return; w.gold -= p; w.up[id] = (w.up[id] || 0) + 1; audio.play('buy'); persist(); drawCamp(); });
-  $('campTabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; audio.play('click'); $('campGoods').scrollTop = 0; drawCamp(); } };
-  function toCamp(title, text) { $('campTitle').textContent = title || 'War camp'; $('campSum').textContent = text || 'Recruit, upgrade, then march.'; if (G.mode !== 'demo') game.startDemo(); show('camp'); }
+  $('campTabs').onclick = (e) => { const t = e.target.dataset.t; if (t) { tab = t; ask = null; audio.play('click'); $('campGoods').scrollTop = 0; drawCamp(); } };
+  function toCamp(title, text) { ask = null; $('campTitle').textContent = title || 'War camp'; $('campSum').textContent = text || 'Recruit, upgrade, then march.'; if (G.mode !== 'demo') game.startDemo(); show('camp'); }
   function march() { const w = W(), i = VA.warInfo(w.battle); play(() => game.startWar({ free: false, n: w.battle, kingdom: i.kingdom, mine: { ...w.army }, foes: { ...foesNow() }, siege: i.siege, formation: w.formation })); }
 
   // Work out who comes home and what was earned. how: 'win', 'lose' or 'retreat'
   function settle(how) {
-    const g = G.war, w = W(), n = g.n, share = .4 + .1 * (w.up.medics || 0); let lost = 0, back = 0;
+    const g = G.war, w = W(), n = g.n; w.fresh = {}; const share = .4 + .1 * (w.up.medics || 0); let lost = 0, back = 0; // after a battle everyone is a veteran
     for (const id in g.lost) { const l = g.lost[id], b = Math.round(l * share); lost += l; back += b; w.army[id] = Math.max(0, (w.army[id] || 0) - l + b); }
     const gold = how === 'retreat' ? 0 : VA.warLoot(n, how === 'win'); w.gold += gold; save.stats.gold += gold;
     let fresh = 0; while (sum(w.army) < 6) { w.army.footman = (w.army.footman || 0) + 1; fresh++; } // never leave the player without an army

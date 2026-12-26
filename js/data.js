@@ -190,7 +190,7 @@ VA.warFoes = (n) => {
   return foes;
 };
 VA.warLoot = (n, win) => Math.round((win ? 90 + n * 38 : 80 + n * 38) * (1 + 0.15 * (VA.save.war.up.supply || 0)));
-VA.freshWar = () => ({ battle: 1, gold: 120, army: { footman: 8, guard: 2, ranger: 4 }, up: {}, formation: 'line', won: false, foes: null, foesFor: 0 });
+VA.freshWar = () => ({ battle: 1, gold: 120, army: { footman: 8, guard: 2, ranger: 4 }, up: {}, fresh: {}, formation: 'line', won: false, foes: null, foesFor: 0 });
 
 // ---- Save data ----
 const SAVE_KEY = 'vibearcher-prelude-v1';
