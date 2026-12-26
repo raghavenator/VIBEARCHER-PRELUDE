@@ -7,9 +7,9 @@ VA.game = (() => {
   const cv = document.getElementById('stage'), ctx = cv.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let W = 1600, H = 900, gy = 760, scale = 1, dpr = 1, quality = 1, bg = null, cast = null, bgKey = '';
-  const on = { waveClear() {}, fallen() {}, hud() {}, callout() {} };
+  const on = { warEnd() {}, waveClear() {}, fallen() {}, hud() {}, callout() {} };
   const input = { down: false, x: 900, y: 500, sx: 0, sy: 0, ringOk: false };
-  const G = { allies: [], stance: 'hold', running: false, mode: 'menu', kingdom: 'ash', enemies: [], arrows: [], stuck: [], parts: [], texts: [], clouds: [], wells: [], bolts: [], shots: [], dead: [], revive: [],
+  const G = { war: null, orders: { inf: 'hold', rng: 'hold', cav: 'hold' }, speed: 1, rallyT: 0, allies: [], stance: 'hold', running: false, mode: 'menu', kingdom: 'ash', enemies: [], arrows: [], stuck: [], parts: [], texts: [], clouds: [], wells: [], bolts: [], shots: [], dead: [], revive: [],
     bow: 'long', arrow: 'iron', bows: ['long'], arrowsOwned: ['iron'], up: {}, hp: 1, maxHp: 1, focus: 100, maxFocus: 100, cd: 0, kick: 0, spin: 0, spinV: 0, ang: -0.2, pull: 0, queued: null,
     abil: { storm: 0, freeze: 0, mend: 0 }, freezeT: 0, stormT: 0, stormAcc: 0, shake: 0, t: 0, combo: 0, comboT: 0, run: null, hurt: 0, dryT: 0, over: false };
   VA.G = G;
@@ -25,7 +25,7 @@ VA.game = (() => {
     const kx = (W - WALL) / (oldW - WALL), dy = gy - oldGy, sp = (oldW < 1200) === (W < 1200) ? 1 : W < 1200 ? .6 : 1 / .6, mx = (x) => (x > WALL ? WALL + (x - WALL) * kx : x);
     if (kx !== 1 || dy) {
       for (const l of [G.enemies, G.allies, G.arrows, G.stuck, G.parts, G.texts, G.clouds, G.wells, G.bolts, G.shots, G.dead, G.revive]) for (const o of l) { o.x = mx(o.x); if (o.y !== undefined) o.y += dy; if (o.x2 !== undefined) { o.x2 = mx(o.x2); o.y2 += dy; } if (o.land !== undefined) o.land += dy; if (o.ground !== undefined) o.ground += dy; }
-      for (const a of G.allies) a.spd *= sp;
+      for (const a of G.allies) { a.spd *= sp; if (a.fx !== undefined) a.fx = mx(a.fx); }
       for (const e of G.enemies) { e.spd *= sp; if (e.f.range) e.stop = mx(e.stop); }
     }
     A.setRes(scale * dpr); bgKey = ''; cast = A.castle(Math.min(2, scale * dpr), 0);
@@ -37,7 +37,7 @@ VA.game = (() => {
   const lvl = (k) => G.up[k] || 0;
   function reset(mode) {
     for (const k of ['enemies', 'allies', 'arrows', 'stuck', 'parts', 'texts', 'clouds', 'wells', 'bolts', 'shots', 'dead', 'revive']) G[k].length = 0;
-    Object.assign(G, { mode, t: 0, cd: 0, combo: 0, comboT: 0, freezeT: 0, stormT: 0, shake: 0, hurt: 0, queued: null, over: false, clearT: 0, abil: { storm: 0, freeze: 0, mend: 0 }, wave: null, qi: 0, spawnAcc: 0, unbreakable: false });
+    Object.assign(G, { mode, t: 0, cd: 0, combo: 0, comboT: 0, freezeT: 0, stormT: 0, shake: 0, hurt: 0, queued: null, over: false, clearT: 0, abil: mode === 'war' ? { storm: 0, rally: 0, medic: 0 } : { storm: 0, freeze: 0, mend: 0 }, wave: null, war: null, speed: 1, rallyT: 0, qi: 0, spawnAcc: 0, unbreakable: false });
     G.headT = 0; input.tap = false; G.run = { kills: 0, shots: 0, hits: 0, heads: 0, damage: 0, gold: 0, longest: 0, combo: 0, time: 0, bosses: 0, recent: [] };
     input.down = false;
   }
@@ -53,6 +53,55 @@ VA.game = (() => {
     G.kingdom = o.kingdom === 'mixed' ? VA.KINGDOM_ORDER[Math.floor(Math.random() * 5)] : o.kingdom; G.maxHp = G.hp = 2500; G.maxFocus = G.focus = 100; G.kT = 45; G.running = true; G.spawnAcc = 5; G.unbreakable = o.unbreakable;
     VA.audio.play('horn'); on.callout('Free Fire', KINGDOMS[G.kingdom].name);
   }
+  // ---- War: army against army ----
+  // o: { free, n, kingdom, mine: {id: n}, foes: {type: n}, siege, formation }
+  function startWar(o) {
+    reset('war'); G.up = {}; G.bow = 'long'; G.arrow = 'iron'; G.kingdom = o.kingdom; G.maxHp = G.hp = 1; G.ang = -.12; G.pull = 0;
+    G.war = { ...o, phase: 'ready', t: 0, endT: 0, lost: {}, slain: {}, startHp: 1, foeHp: 1, keep: null, waveT: 14, waves: 0 }; G.orders = { inf: 'advance', rng: 'advance', cav: 'advance' };
+    if (o.siege) { const hp = 500 + o.n * 170; G.war.keep = { hp, max: hp, flash: 0 }; G.war.waves = 3; }
+    for (const id of VA.TROOP_ORDER) for (let i = 0; i < (o.mine[id] || 0); i++) addAlly(id, WALL);
+    const span = W - WALL, back = { archer: 1, shaman: 1, siege: 1.5, rider: .45, flyer: .7, boss: .6, brute: .3 };
+    for (const t in o.foes) for (let i = 0; i < o.foes[t]; i++) { const e = spawn(t, { x: W - span * (.3 - .16 * (back[t] || 0)) + rand(0, span * .1), hpScale: foeScale(), quiet: true }); e.healT = rand(0, 1); }
+    form(o.formation, true); G.war.startHp = Math.max(1, sumHp(G.allies)); G.war.foeHp = Math.max(1, sumHp(G.enemies)); G.war.mineN = G.allies.length; G.war.foeN = G.enemies.length; G.running = true;
+    on.callout(o.free ? 'Skirmish' : VA.warInfo(o.n).name, KINGDOMS[o.kingdom].name); VA.audio.play('horn');
+  }
+  const sumHp = (l) => { let s = 0; for (const e of l) if (!e.gone) s += Math.max(0, e.hp); return s; };
+  const foeScale = () => (G.war && !G.war.free ? 1.3 + .055 * (G.war.n - 1) : 1.2);
+  // Give every soldier a place in the formation
+  function form(kind, snap) {
+    const w = G.war; w.formation = kind; const span = W - WALL, tight = kind === 'wall' ? .55 : kind === 'loose' ? 1.6 : 1, front = WALL + span * (kind === 'wedge' ? .3 : .27);
+    const rank = kind === 'wedge' ? { champion: 0, knight: .15, footman: .4, guard: .55, cleric: .85, ranger: 1 } : kind === 'wall' ? { guard: 0, footman: .25, champion: .45, knight: .7, cleric: .85, ranger: 1 } : { footman: 0, guard: .1, champion: .3, knight: .55, ranger: .85, cleric: 1 };
+    for (const a of G.allies) { const lead = kind === 'wedge' ? (.5 - Math.abs(a.lane - .5)) * span * .1 : 0; a.fx = Math.max(WALL + 12, front + lead - rank[a.id] * span * .2 * Math.min(tight, 1.15) - a.post * span * .075 * tight); if (snap) a.x = a.fx; }
+  }
+  function begin() { if (!G.war || G.war.phase !== 'ready') return; G.war.phase = 'fight'; VA.audio.play('horn'); on.callout('Battle!', 'For the castle', true); }
+  function command(g, o) { G.orders[g] = o; if (o === 'hold' && G.war && G.war.phase === 'fight') for (const a of G.allies) if (VA.groupOf(a.id) === g) a.fx = a.x; }
+  const mightK = () => (G.war ? (1 + .12 * (G.war.free ? 0 : VA.save.war.up.arms || 0)) * (G.rallyT > 0 ? 1.4 : 1) * (G.war.formation === 'wedge' && G.war.t < 12 ? 1.3 : 1) : troopScale());
+  function warStep(dt) {
+    const w = G.war; if (w.phase === 'ready') return; w.t += dt; G.rallyT = Math.max(0, G.rallyT - dt);
+    if (w.keep) {
+      w.keep.flash = Math.max(0, w.keep.flash - dt);
+      if (w.keep.hp > 0 && w.waves > 0 && (w.waveT -= dt) <= 0) { w.waves--; w.waveT = 16; const m = VA.mixFor(Math.min(18, 2 + w.n), w.kingdom); for (let b = 4 + w.n * 1.6; b > 0;) { const t = VA.pickFrom(m); b -= FOES[t].w; spawn(t, { x: W - 95 + rand(-20, 40), hpScale: foeScale() }); w.foeN++; } on.callout('The gates open', 'Reinforcements from the keep', true); VA.audio.play('horn'); }
+      if (!w.waves && !G.enemies.length && !G.revive.length && G.allies.length && G.allies.every((q) => q.t.heal)) w.keep.hp = 0; // an empty keep surrenders to clerics
+      if (w.keep.hp <= 0 && !w.fell) { w.fell = true; for (let i = 0; i < 7; i++) boomFx(W - 95 + rand(-90, 70), gy - rand(20, 190), 90); for (const e of G.enemies) hurt(e, 1e9, 'army', {}); }
+    }
+    const mine = G.allies.length, theirs = G.enemies.length + G.revive.length, over = !mine || (!theirs && (!w.keep || w.keep.hp <= 0));
+    if (over) { w.endT += dt; if (w.endT > 1.7) { G.running = false; on.warEnd(mine > 0 && !theirs); } } else w.endT = 0;
+  }
+  // Enemy soldier in a pitched battle: find someone, close in, fight
+  function warFoe(e, dt, k) {
+    if (G.war.phase !== 'fight') { if (e.f.fly) e.ph += dt * 9; return; }
+    if ((e.look = (e.look || 0) - dt) <= 0 || !e.foe || e.foe.gone) { e.look = rand(.2, .35); let bd = 1e9; e.foe = null; for (const a of G.allies) { if (a.gone) continue; const d = Math.abs(a.x - e.x) + Math.abs(a.lane - e.lane) * 26; if (d < bd) { bd = d; e.foe = a; } } }
+    const a = e.foe; if (!a) return; const d = a.x - e.x, gap = Math.abs(d) - (e.f.fly ? 0 : e.f.hw + a.f.hw), reach = e.f.range ? e.f.range * (W < 1200 ? .5 : .85) : e.f.fly ? 16 : 10 + e.lane * 6; e.dir = d > 0 ? 1 : -1;
+    if (e.f.fly) { e.alt0 ??= e.alt; const low = gap <= 60 ? 42 : e.alt0; e.alt += clamp(low - e.alt, -200 * dt, 120 * dt); e.ph += dt * 10; }
+    if (gap > reach) { e.x += Math.min(Math.abs(d), e.spd * k * dt) * e.dir; e.ph += e.spd * k * dt * .115 / Math.sqrt(e.f.s); return; }
+    if ((e.atk -= dt * k) > 0) return; e.lunge = 1; e.atk = e.f.rate || 1.15; const dm = e.f.dmg * 1.6 * (1 + .03 * ((G.war.free ? 1 : G.war.n) - 1));
+    if (e.f.range) { const T = e.type === 'siege' ? 1.3 : .8, x = e.x + 14 * e.dir, y = e.y - e.f.h * .8, tx = a.x, ty = a.y - a.f.h * .5; G.shots.push({ mark: a, x, y, vx: (tx - x) / T, vy: (ty - y) / T - GRAV * T / 2, t: T, d: dm, big: e.type === 'siege', kid: e.kid, magic: e.type === 'shaman' }); }
+    else { hitAlly(a, dm); if (e.type === 'boss' || e.type === 'brute') for (const q of G.allies) if (q !== a && Math.abs(q.x - a.x) < (e.type === 'boss' ? 95 : 45)) hitAlly(q, dm * .55); VA.audio.play('clank'); }
+  }
+  // Healers tire in long battles, so two stubborn groups can never lock each other up for good
+  const healK = () => (G.war ? clamp(1 - (G.war.t - 45) / 45, 0, 1) : 1);
+  const warAllies = () => { const n = {}; for (const a of G.allies) if (!a.gone) n[a.id] = (n[a.id] || 0) + 1; return n; };
+
   function startDemo() { reset('demo'); G.kingdom = VA.KINGDOM_ORDER[Math.floor(Math.random() * 5)]; G.up = { might: 6 }; G.bow = 'swift'; G.arrow = 'fire'; G.maxHp = G.hp = 1e9; G.running = true; }
 
   function spawn(type, o = {}) {
@@ -62,10 +111,10 @@ VA.game = (() => {
     e.max = e.hp; e.y = gy + 6 + e.lane * 40; if (f.fly) e.stop = WALL - 40 + rand(0, 60);
     e.shield0 = e.shield;
     let i = G.enemies.length; while (i > 0 && G.enemies[i - 1].lane > e.lane) i--; G.enemies.splice(i, 0, e);
-    if (type === 'boss') { on.callout(VA.FOE_NAMES[kid].boss, 'approaches your walls'); VA.audio.play('horn'); }
+    if (type === 'boss' && !o.quiet) { on.callout(VA.FOE_NAMES[kid].boss, 'approaches your walls'); VA.audio.play('horn'); }
     return e;
   }
-  function horde(n) { const m = VA.mixFor(16, G.kingdom); for (let i = 0; i < n; i++) spawn(VA.pickFrom(m), { x: W + rand(20, 480), hpScale: sandScale() }); VA.audio.play('horn'); }
+  function horde(n) { const m = VA.mixFor(16, G.kingdom); for (let i = 0; i < n && G.enemies.length < 330; i++) { const e = spawn(VA.pickFrom(m), { x: W + rand(20, 480), hpScale: G.war ? 1 : sandScale() }); if (G.war) { G.war.foeN++; G.war.foeHp += e.max; } } VA.audio.play('horn'); }
   const sandScale = () => 1 + G.t / 300;
 
   // ---- Shooting ----
@@ -139,8 +188,8 @@ VA.game = (() => {
     puff(e.x, cy, k.main, 6, 160); puff(e.x, cy, k.trim, 3, 160);
     if (e.type === 'boss' || e.type === 'siege') boomFx(e.x, cy, e.type === 'boss' ? 190 : 100);
     if (!real) return;
-    G.combo++; G.comboT = 2.6; R.combo = Math.max(R.combo, G.combo); S.combo = Math.max(S.combo, G.combo);
-    const c = { 10: 'On a roll', 25: 'Rampage', 50: 'Unstoppable', 100: 'Legendary', 200: 'Pure vibes', 500: 'One-archer army' }[G.combo]; if (c) { on.callout(c, `${G.combo} kill streak`, true); VA.audio.play('combo'); }
+    if (G.war) G.war.slain[e.type] = (G.war.slain[e.type] || 0) + 1; else G.combo++; G.comboT = 2.6; R.combo = Math.max(R.combo, G.combo); S.combo = Math.max(S.combo, G.combo);
+    const c = { 10: 'On a roll', 25: 'Rampage', 50: 'Unstoppable', 100: 'Legendary', 200: 'Pure vibes', 500: 'One-archer army' }[G.combo]; if (c && !G.war) { on.callout(c, `${G.combo} kill streak`, true); VA.audio.play('combo'); }
     R.kills++; S.kills++; R.recent.push(G.t); if (e.type === 'boss') { R.bosses++; S.bosses++; }
     S.byKingdom[e.kid] = (S.byKingdom[e.kid] || 0) + 1; S.byFoe[e.type] = (S.byFoe[e.type] || 0) + 1;
     if (type === 'army') S.army++; else S.byArrow[type] = (S.byArrow[type] || 0) + 1;
@@ -191,52 +240,65 @@ VA.game = (() => {
   // ---- Abilities ----
   function ability(id) {
     if (!G.running || G.over || G.abil[id] > 0 || G.mode === 'demo') return false;
-    G.abil[id] = VA.ABILITIES[id].cd * (G.mode === 'sandbox' ? .3 : 1);
+    if (G.war && G.war.phase !== 'fight') return false;
+    G.abil[id] = (G.war ? VA.WAR_POWERS : VA.ABILITIES)[id].cd * (G.mode === 'sandbox' ? .3 : 1);
     if (id === 'storm') { G.stormT = 3.2; VA.audio.play('horn'); }
+    if (id === 'rally') { G.rallyT = 7; VA.audio.play('horn'); for (const a of G.allies) puff(a.x, a.y - a.f.h, '#ffd25e', 3, 90, .6, 3); }
+    if (id === 'medic') { for (const a of G.allies) { a.hp = Math.min(a.max, a.hp + a.max * .4); puff(a.x, a.y - a.f.h * .7, '#8dffc0', 3, 60, .7, 3); } VA.audio.play('win'); }
     if (id === 'freeze') { G.freezeT = 4; G.flashIce = 1; VA.audio.play('freeze'); }
     if (id === 'mend') { G.hp = Math.min(G.maxHp, G.hp + G.maxHp / 3); puff(TX, gy - 150, '#7fe08a', 26, 260, .9, 4); VA.audio.play('win'); }
     return true;
   }
 
   // ---- Your army ----
-  const armyCap = () => (G.mode === 'sandbox' ? 40 : 20);
+  const armyCap = () => (G.war ? 130 : G.mode === 'sandbox' ? 40 : 20);
   const troopScale = () => (1 + .18 * lvl('drill')) * (G.wave ? 1 + .06 * (G.wave.n - 1) : 1.8 * sandScale());
   // Returns '' when a soldier went out, otherwise why not
   function deploy(id) {
     if (!G.running || G.over || G.mode === 'demo') return 'no'; const t = VA.TROOPS[id], c = VA.save.campaign;
-    if (G.allies.length >= armyCap()) return 'full';
+    if (G.war && !G.war.free) return 'no'; if (G.allies.length >= armyCap()) return 'full';
     if (G.mode === 'campaign') { if (c.army[id] > 0) c.army[id]--; else if (c.gold >= t.price) c.gold -= t.price; else return 'poor'; }
-    const f = FOES[t.look], hp = t.hp * troopScale(), a = { id, t, f, x: TX + 66, lane: rand(0, 1), hp, max: hp, spd: t.speed * rand(.92, 1.08) * speedK(), ph: rand(0, 6), post: Math.random(), atk: rand(.1, .4), flash: 0, lunge: 0, dir: 1, held: 0, look: 0, foe: null, run: 0 };
-    a.y = gy + 6 + a.lane * 40; let i = G.allies.length; while (i > 0 && G.allies[i - 1].lane > a.lane) i--; G.allies.splice(i, 0, a);
+    const a = addAlly(id, TX + 66); if (G.war) { a.fx = WALL + 60 + a.post * (W - WALL) * .2; G.war.mineN++; G.war.startHp += a.max; }
     VA.save.stats.deployed++; puff(a.x, a.y - 4, '#d8cbb0', 5, 70, .4, 4); VA.audio.play('deploy'); return '';
   }
-  function hitAlly(a, d) {
-    if (a.gone) return; a.hp -= d; a.flash = .07; puff(a.x + a.f.hw * .5, a.y - a.f.h * .5, '#f3e3bd', 2, 90, .3, 2.4);
-    if (a.hp <= 0) { a.gone = true; G.dead.push({ e: { kid: 'you', type: a.t.look }, flip: true, x: a.x, y: a.y, vx: rand(-110, -30), vy: rand(-200, -110), rot: 0, vr: -rand(2, 5), t: 1.5, ground: a.y }); puff(a.x, a.y - a.f.h * .5, '#2c7a78', 7, 150); }
+  function addAlly(id, x) {
+    const t = VA.TROOPS[id], f = FOES[t.look], hp = t.hp * (G.war ? 1 + .12 * (G.war.free ? 0 : VA.save.war.up.armour || 0) : troopScale()), a = { id, t, f, x, lane: rand(0, 1), hp, max: hp, spd: t.speed * rand(.92, 1.08) * speedK(), ph: rand(0, 6), post: Math.random(), atk: rand(.1, .4), flash: 0, lunge: 0, dir: 1, held: 0, look: 0, foe: null, run: 0 };
+    a.y = gy + 6 + a.lane * 40; let i = G.allies.length; while (i > 0 && G.allies[i - 1].lane > a.lane) i--; G.allies.splice(i, 0, a); return a;
+  }
+  function hitAlly(a, d, shot) {
+    if (a.gone) return; if (G.war) { const o = G.war.formation; if (o === 'wall' && !shot && G.orders[VA.groupOf(a.id)] === 'hold' && VA.groupOf(a.id) === 'inf') d *= .7; if (o === 'loose' && shot) d *= .5; } a.hp -= d; a.flash = .07; puff(a.x + a.f.hw * .5, a.y - a.f.h * .5, '#f3e3bd', 2, 90, .3, 2.4);
+    if (a.hp <= 0) { a.gone = true; if (G.war) G.war.lost[a.id] = (G.war.lost[a.id] || 0) + 1; G.dead.push({ e: { kid: 'you', type: a.t.look }, flip: true, x: a.x, y: a.y, vx: rand(-110, -30), vy: rand(-200, -110), rot: 0, vr: -rand(2, 5), t: 1.5, ground: a.y }); puff(a.x, a.y - a.f.h * .5, '#2c7a78', 7, 150); }
   }
   const postOf = (a) => { const back = a.t.ranged || a.t.heal; return G.stance === 'charge' ? W - (back ? 430 : 250) - a.post * 90 : WALL + (back ? 25 + a.post * 90 : 150 + a.post * 130); };
+  // Soldiers look towards the enemy side, and only turn round for a foe that is clearly behind them
+  const facing = (a) => (a.foe && !a.foe.gone && a.foe.x < a.x - (a.dir < 0 ? 8 : 30) ? -1 : 1);
   function armyStep(dt) {
-    const far = G.stance === 'charge' ? W - 60 : WALL + (W - WALL) * .42;
+    const war = G.war, idle = war && war.phase !== 'fight', rk = war && W < 1200 ? .6 : 1, mk = mightK(), sk = G.rallyT > 0 ? 1.4 : 1, KX = W - 178; let far = G.stance === 'charge' ? W - 60 : WALL + (W - WALL) * .42;
     for (const a of G.allies) {
-      if (a.gone) continue; a.flash = Math.max(0, a.flash - dt); a.lunge = Math.max(0, a.lunge - dt * 4); a.atk -= dt; const t = a.t; let goal = postOf(a);
-      if (t.heal) {
-        if (a.atk <= 0) { a.atk = t.rate; let any = false; for (const q of G.allies) if (q !== a && !q.gone && q.hp < q.max && Math.abs(q.x - a.x) < t.reach) { q.hp = Math.min(q.max, q.hp + t.heal * troopScale()); any = true; G.parts.push({ x: q.x, y: q.y - q.f.h, vx: 0, vy: -40, t: .7, life: .7, r: 3.2, col: '#8dffc0', g: 0 }); } if (any) a.lunge = 1; }
-        let front = 0; for (const q of G.allies) if (!q.t.heal && !q.t.ranged && q.x > front) front = q.x; if (front) goal = Math.min(goal, front - 60);
+      if (a.gone) continue; a.flash = Math.max(0, a.flash - dt); a.lunge = Math.max(0, a.lunge - dt * 4); a.atk -= dt; const t = a.t; let goal, ord = null;
+      if (war) { ord = G.orders[VA.groupOf(a.id)]; goal = idle || ord === 'hold' ? a.fx : ord === 'back' ? WALL + 20 + a.post * 90 : W - 190 - a.post * 90 - (t.ranged || t.heal ? 160 * rk : 0); far = idle ? -1 : ord === 'advance' ? W : ord === 'hold' ? a.fx + 150 * rk : -1; } else goal = postOf(a);
+      if (idle) { a.foe = null; } else if (t.heal) {
+        if (a.atk <= 0) { a.atk = t.rate; let any = false; for (const q of G.allies) if (q !== a && !q.gone && q.hp < q.max && Math.abs(q.x - a.x) < t.reach) { q.hp = Math.min(q.max, q.hp + t.heal * (war ? healK() : troopScale())); any = true; G.parts.push({ x: q.x, y: q.y - q.f.h, vx: 0, vy: -40, t: .7, life: .7, r: 3.2, col: '#8dffc0', g: 0 }); } if (any) a.lunge = 1; }
+        let front = 0; for (const q of G.allies) if (!q.t.heal && !q.t.ranged && q.x > front) front = q.x; if (front && ord !== 'back') goal = Math.min(goal, front - 60);
       } else {
-        if ((a.look -= dt) <= 0 || !a.foe || a.foe.gone) { a.look = .25; let bd = 1e9; a.foe = null; for (const e of G.enemies) { if (e.gone || e.x > W || (e.f.fly && !t.ranged)) continue; const d = Math.abs(e.x - a.x) - e.f.hw + (t.charge && e.f.range ? -160 : 0); if (d < bd) { bd = d; a.foe = e; } } }
+        if ((a.look -= dt) <= 0 || !a.foe || a.foe.gone) { a.look = .25; let bd = 1e9; a.foe = null; for (const e of G.enemies) { if (e.gone || e.x > W || (e.f.fly && !t.ranged && e.alt > 75)) continue; const d = Math.abs(e.x - a.x) - e.f.hw + (t.charge && e.f.range ? -160 : 0) + (war ? Math.abs(e.lane - a.lane) * 26 : 0); if (d < bd) { bd = d; a.foe = e; } } }
         const e = a.foe, gap = e ? Math.abs(e.x - a.x) - e.f.hw - (t.ranged ? 0 : a.f.hw) : 1e9;
-        if (e && gap <= t.reach) {
-          goal = a.x; a.dir = e.x >= a.x ? 1 : -1;
+        if (e && gap <= (t.ranged ? t.reach * rk : t.reach + (war ? a.post * 8 : 0))) {
+          goal = a.x; a.dir = facing(a);
           if (a.atk <= 0) {
-            a.atk = t.rate * rand(.9, 1.1); a.lunge = 1; const d = t.dmg * troopScale();
+            a.atk = t.rate * rand(.9, 1.1); a.lunge = 1; const d = t.dmg * mk;
             if (t.ranged) { const x = a.x + 12 * a.dir, y = a.y - 34, T = clamp(Math.abs(e.x - x) / 900, .2, .8), tx = e.x - (e.x > e.stop && !e.foe ? e.spd * T : 0), ty = e.y - e.alt - e.f.h * .55; addArrow({ x, y, vx: (tx - x) / T, vy: (ty - y) / T - GRAV * T / 2, type: 'iron', army: true, dmg: d, pow: .4, pierce: 0, size: .8 }); }
-            else if (t.sweep) { for (const q of G.enemies) if (!q.f.fly && Math.abs(q.x - (a.x + a.dir * 40)) < t.sweep) smite(q, d, 1.5); shake(1.5); VA.audio.play('clank'); }
+            else if (t.sweep) { for (const q of G.enemies) if ((!q.f.fly || q.alt < 75) && Math.abs(q.x - (a.x + a.dir * 40)) < t.sweep) smite(q, d, 1.5); shake(1.5); VA.audio.play('clank'); }
             else { const big = t.charge && a.run > 1.1; smite(e, d * (big ? t.charge : 1), big ? 2.4 : 1); if (big) { puff(e.x, e.y - 30, '#fff3cf', 8, 220, .35, 3); shake(3); } VA.audio.play(big ? 'boom' : 'clank'); }
             a.run = 0;
           }
         } else if (e && !t.ranged && e.x < far) goal = e.x;
+        else if (war && war.keep && war.keep.hp > 0 && ord === 'advance' && (!e || a.x > KX - 90)) {
+          goal = KX - (t.ranged ? 230 * rk + a.post * 90 : a.f.hw + a.post * 22);
+          if (a.x >= goal - 8) { goal = a.x; a.dir = 1; if (a.atk <= 0) { a.atk = t.rate; a.lunge = 1; war.keep.hp -= t.dmg * mk; war.keep.flash = .08; puff(KX + rand(0, 30), gy - rand(15, 80), '#a79f93', 3, 110, .4, 3); VA.audio.play('wall'); if (t.ranged) { const T = .6, tx = KX + 60, ty = gy - rand(40, 110); addArrow({ x: a.x + 12, y: a.y - 34, vx: (tx - a.x) / T, vy: (ty - a.y + 34) / T - GRAV * T / 2, type: 'iron', army: true, dmg: 1, pow: .4, pierce: 0, size: .8 }); } } }
+        }
       }
-      const dx = goal - a.x; if (Math.abs(dx) > 5) { a.dir = dx > 0 ? 1 : -1; const v = Math.min(Math.abs(dx), a.spd * dt); a.x += v * a.dir; a.ph += a.spd * dt * .115 / Math.sqrt(a.f.s); a.run += dt; } else { a.dir = t.heal || !a.foe ? 1 : a.dir; a.run = 0; }
+      const dx = goal - a.x; if (Math.abs(dx) > 5) { const way = dx > 0 ? 1 : -1; a.dir = ord === 'back' && dx < -40 ? -1 : facing(a); const v = Math.min(Math.abs(dx), a.spd * sk * dt); a.x += v * way; a.ph += way * a.dir * a.spd * dt * .115 / Math.sqrt(a.f.s); a.run += dt; } else { a.dir = facing(a); a.run = 0; }
       a.held = 0;
     }
     compact(G.allies, (a) => !a.gone);
@@ -254,7 +316,7 @@ VA.game = (() => {
   function step(dt) {
     G.t += dt; const R = G.run; if (G.mode !== 'demo') { R.time += dt; VA.save.stats.time += dt; }
     if (G.over) { G.overT -= dt; if (G.overT <= 0) { G.running = false; on.fallen(); return; } }
-    updateAim(); if (!G.over) doShooting(dt);
+    if (G.war) { warStep(dt); if (!G.running) return; } else { updateAim(); if (!G.over) doShooting(dt); }
     G.kick = Math.max(0, G.kick - dt * 9); G.spinV *= Math.pow(.12, dt); G.spin += G.spinV * dt; G.shake *= Math.pow(.002, dt); G.hurt = Math.max(0, G.hurt - dt * 3); G.dryT = Math.max(0, G.dryT - dt); G.flashIce = Math.max(0, (G.flashIce || 0) - dt * 2);
     if (G.comboT > 0 && (G.comboT -= dt) <= 0) G.combo = 0;
     G.focus = Math.min(G.maxFocus, G.focus + dt * (9 + 2 * lvl('focus'))); if (!G.over && G.hp < G.maxHp) G.hp = Math.min(G.maxHp, G.hp + lvl('mason') * G.maxHp * .0022 * dt);
@@ -268,11 +330,11 @@ VA.game = (() => {
     } else if (G.mode === 'sandbox') {
       const I = VA.INTENSITY[G.opt.intensity]; if (G.enemies.length < I.cap) { G.spawnAcc += dt * I.rate * (1 + Math.min(1, G.t / 300)); const m = VA.mixFor(Math.min(20, 3 + G.t / 9), G.kingdom); while (G.spawnAcc > 0) { const t = VA.pickFrom(m); G.spawnAcc -= FOES[t].w; spawn(t, { hpScale: sandScale() }); } }
       if (G.opt.kingdom === 'mixed' && (G.kT -= dt) <= 0) { G.kT = 45; G.kingdom = VA.KINGDOM_ORDER[(VA.KINGDOM_ORDER.indexOf(G.kingdom) + 1) % 5]; on.callout(KINGDOMS[G.kingdom].name, 'join the siege'); VA.audio.play('horn'); }
-    } else { G.spawnAcc += dt * 2.6; while (G.spawnAcc > 0) { const t = VA.pickFrom({ grunt: 4, runner: 2, shield: 1, archer: 1, rider: 1, brute: .4, flyer: 1 }); G.spawnAcc -= FOES[t].w; spawn(t); } }
+    } else if (G.mode === 'demo') { G.spawnAcc += dt * 2.6; while (G.spawnAcc > 0) { const t = VA.pickFrom({ grunt: 4, runner: 2, shield: 1, archer: 1, rider: 1, brute: .4, flyer: 1 }); G.spawnAcc -= FOES[t].w; spawn(t); } }
     for (let i = G.revive.length - 1; i >= 0; i--) { const r = G.revive[i]; if ((r.t -= dt) <= 0) { const e = spawn(r.type, { x: r.x, hpScale: r.s * .5, raised: true }); e.max = e.hp; e.shield = 0; puff(r.x, gy, '#7fe0a0', 9, 120, .7); G.revive.splice(i, 1); } }
 
     // Storm
-    if (G.stormT > 0) { G.stormT -= dt; G.stormAcc += dt * 46; while (G.stormAcc > 1) { G.stormAcc--; addArrow({ x: rand(WALL - 60, W - 40), y: Math.max(-60, gy - 1000), vx: rand(90, 160), vy: 900, type: Math.random() < .35 ? 'fire' : 'iron', dmg: 34 * (1 + .12 * lvl('might')), pow: .8, pierce: 1, size: 1.1 }); } }
+    if (G.stormT > 0) { G.stormT -= dt; G.stormAcc += dt * (G.war ? 22 : 46); while (G.stormAcc > 1) { G.stormAcc--; addArrow({ x: rand(WALL - 60, W - 40), y: Math.max(-60, gy - 1000), vx: rand(90, 160), vy: 900, type: Math.random() < .35 ? 'fire' : 'iron', dmg: (G.war ? 26 : 34) * (1 + .12 * lvl('might')), pow: .8, pierce: 1, size: 1.1 }); } }
 
     // Garrison
     const gn = lvl('garrison'); for (let i = 0; i < gn; i++) { G.gT ||= []; G.gT[i] = (G.gT[i] ?? rand(0, 1.5)) - dt; if (G.gT[i] <= 0 && G.enemies.length) { const e = G.enemies[Math.floor(Math.random() * G.enemies.length)]; if (e.x < W - 40) { const x = TX + 82 - i * 34, y = gy - 175, T = clamp((e.x - x) / 900, .35, 1.3), tx = e.x - (e.x > e.stop ? e.spd * T : 0), ty = e.y - e.alt - e.f.h * .55; addArrow({ x, y, vx: (tx - x) / T, vy: (ty - y) / T - GRAV * T / 2, type: 'iron', dmg: 13 * (1 + .12 * lvl('might')), pow: .4, pierce: 0, size: .8 }); G.gT[i] = rand(1.2, 1.8); } } }
@@ -300,7 +362,8 @@ VA.game = (() => {
       if (e.burn > 0) { e.burn -= dt; hurt(e, e.burnD * dt, 'fire', { quiet: true, ap: true }); if (Math.random() < dt * 9) G.parts.push({ x: e.x + rand(-9, 9), y: e.y - e.alt - rand(8, e.f.h), vx: 0, vy: -50, t: .4, life: .4, r: 3.6, col: Math.random() < .5 ? '#ff7a2f' : '#ffd25e', g: -80 }); if (e.gone) continue; } else e.burnD = 0;
       if (frozen) continue;
       const k = e.slow > 0 ? .45 : 1;
-      if (e.f.heal && (e.healT -= dt) <= 0) { e.healT = 1; for (const q of G.enemies) if (q !== e && !q.gone && Math.abs(q.x - e.x) < 150 && q.hp < q.max) { q.hp = Math.min(q.max, q.hp + e.f.heal); G.parts.push({ x: q.x, y: q.y - q.f.h, vx: 0, vy: -40, t: .6, life: .6, r: 3, col: '#9dffb8', g: 0 }); } }
+      if (e.f.heal && (e.healT -= dt) <= 0) { e.healT = 1; for (const q of G.enemies) if (q !== e && !q.gone && Math.abs(q.x - e.x) < 150 && q.hp < q.max) { q.hp = Math.min(q.max, q.hp + e.f.heal * healK()); G.parts.push({ x: q.x, y: q.y - q.f.h, vx: 0, vy: -40, t: .6, life: .6, r: 3, col: '#9dffb8', g: 0 }); } }
+      if (G.war) { warFoe(e, dt, k); continue; }
       const foe = blocker(e), hitK = G.wave ? 1 + .035 * (G.wave.n - 1) : 1.3;
       if (foe) { if ((e.atk -= dt * k) <= 0) { e.lunge = 1; e.atk = 1.15; hitAlly(foe, e.f.dmg * hitK * (e.f.range ? .6 : 1)); if (e.type === 'boss') for (const a of G.allies) if (a !== foe && Math.abs(a.x - e.x) < 110) hitAlly(a, e.f.dmg * .6); } continue; }
       if (e.x > e.stop) { e.x -= e.spd * k * dt; e.ph += e.spd * k * dt * .115 / Math.sqrt(e.f.s); if (e.f.fly) e.ph += dt * 5; }
@@ -310,7 +373,7 @@ VA.game = (() => {
         else castleHit(d, WALL - 4, e.y - e.alt - e.f.h * .5);
       } else if (e.f.fly) e.ph += dt * 10;
     }
-    for (let i = G.shots.length - 1; i >= 0; i--) { const s = G.shots[i]; s.vy += GRAV * dt; s.x += s.vx * dt; s.y += s.vy * dt; if ((s.t -= dt) <= 0) { if (!s.mark) castleHit(s.d, s.x, s.y); else { if (Math.abs(s.mark.x - s.x) < 45) hitAlly(s.mark, s.d); puff(s.x, s.y, '#a79f93', 3, 90, .3, 2.5); } G.shots.splice(i, 1); } }
+    for (let i = G.shots.length - 1; i >= 0; i--) { const s = G.shots[i]; s.vy += GRAV * dt; s.x += s.vx * dt; s.y += s.vy * dt; if ((s.t -= dt) <= 0) { if (!s.mark) castleHit(s.d, s.x, s.y); else { if (Math.abs(s.mark.x - s.x) < 45) hitAlly(s.mark, s.d, true); if (G.war && s.big) { boomFx(s.x, s.y, 45); for (const a of G.allies) if (a !== s.mark && Math.abs(a.x - s.x) < 52) hitAlly(a, s.d * .6, true); } puff(s.x, s.y, '#a79f93', 3, 90, .3, 2.5); } G.shots.splice(i, 1); } }
     for (let i = G.dead.length - 1; i >= 0; i--) { const d = G.dead[i]; d.t -= dt; if (d.y < d.ground || d.vy < 0) { d.vy += 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.rot = Math.min(1.5, d.rot + d.vr * dt); if (d.y >= d.ground) { d.y = d.ground; d.vy = 0; } } else d.rot = Math.min(1.55, d.rot + dt * 5); if (d.t <= 0) G.dead.splice(i, 1); }
     compact(G.enemies, (e) => !e.gone); compact(G.wells, (w) => w.t > 0); compact(G.clouds, (c) => c.t > 0); compact(G.bolts, (b) => (b.t -= dt) > 0); compact(G.stuck, (s) => (s.t -= dt) > 0); compact(G.texts, (t) => { t.y -= 46 * dt; return (t.t -= dt) > 0; });
     compact(G.parts, (p) => { p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; return (p.t -= dt) > 0; });
@@ -335,7 +398,7 @@ VA.game = (() => {
     for (const e of G.enemies) {
       const sp = A.sprite(e.kid, e.type, e.shield0 > 0 && e.shield <= 0), fr = ((Math.floor(e.ph / TAU * A.FR) % A.FR) + A.FR) % A.FR, y = e.y - e.alt + (e.f.fly ? Math.sin(G.t * 3 + e.lane * 9) * 6 : 0); let x = e.x - Math.sin(e.lunge * Math.PI) * 9;
       if (x > W + 150) continue;
-      ctx.drawImage(e.flash > 0 ? sp.white[fr] : sp.frames[fr], x - sp.W, y - sp.U, sp.w, sp.h);
+      if (G.war && e.dir > 0) { at(x, y); ctx.scale(-1, 1); ctx.drawImage(e.flash > 0 ? sp.white[fr] : sp.frames[fr], -sp.W, -sp.U, sp.w, sp.h); back(); } else ctx.drawImage(e.flash > 0 ? sp.white[fr] : sp.frames[fr], x - sp.W, y - sp.U, sp.w, sp.h);
       if (G.freezeT > 0 || e.slow > 0) { ctx.fillStyle = 'rgba(150,225,255,.5)'; ctx.beginPath(); ctx.ellipse(x, y - 3, e.f.hw * 1.2, 8, 0, 0, TAU); ctx.fill(); if (G.freezeT > 0) { ctx.globalAlpha = .4; ctx.fillStyle = '#c4f1ff'; ctx.beginPath(); const h = e.f.h * 1.05, w = e.f.hw * 1.15; ctx.moveTo(x - w, y); ctx.lineTo(x - w * .8, y - h * .8); ctx.lineTo(x, y - h); ctx.lineTo(x + w * .8, y - h * .75); ctx.lineTo(x + w, y); ctx.fill(); ctx.globalAlpha = 1; } }
       for (const s of e.stuckA) { at(x + s.x, y + s.y, s.r, .8); ctx.drawImage(A.arrowSprite(s.type), 0, 0, 116, 48, -56, -12, 58, 24); } if (e.stuckA.length) back();
       if (e.hp < e.max && e.type !== 'boss') { const w = Math.min(60, e.f.hw * 2), hy = y - e.f.h - 13; ctx.fillStyle = 'rgba(20,14,24,.75)'; ctx.fillRect(x - w / 2 - 1, hy - 1, w + 2, 6); ctx.fillStyle = e.hp / e.max > .5 ? '#8ddb62' : e.hp / e.max > .25 ? '#ffc443' : '#ff5a45'; ctx.fillRect(x - w / 2, hy, w * clamp(e.hp / e.max, 0, 1), 4); }
@@ -348,7 +411,8 @@ VA.game = (() => {
     for (const b of G.bolts) { const k = b.t / b.life; if (b.boom) { ctx.globalAlpha = k; A.disc(ctx, b.x, b.y, b.r * (1.05 - k * .5), '#ffb347', 0); A.disc(ctx, b.x, b.y, b.r * (.7 - k * .3), '#fff1c4', 0); } else { ctx.globalAlpha = k; for (const [w, c] of [[7, '#6fa8ff'], [2.5, '#fff']]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(b.x, b.y); for (let i = 1; i < 5; i++) ctx.lineTo(b.x + (b.x2 - b.x) * i / 5 + rand(-9, 9), b.y + (b.y2 - b.y) * i / 5 + rand(-9, 9)); ctx.lineTo(b.x2, b.y2); ctx.stroke(); } } } ctx.globalAlpha = 1;
     for (const p of G.parts) { ctx.globalAlpha = clamp(p.t / p.life, 0, 1); ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); } ctx.globalAlpha = 1;
     ctx.textAlign = 'center'; ctx.lineJoin = 'round'; for (const t of G.texts) { ctx.globalAlpha = clamp(t.t * 2, 0, 1); ctx.font = `800 ${t.size / Math.min(1, scale * 1.5)}px "Trebuchet MS", system-ui, sans-serif`; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(20,14,24,.85)'; ctx.strokeText(t.s, t.x, t.y); ctx.fillStyle = t.col; ctx.fillText(t.s, t.x, t.y); } ctx.globalAlpha = 1;
-    if (G.mode !== 'demo' && G.running) drawAim();
+    if (G.war && G.war.keep && G.war.keep.hp > 0) { const kp = G.war.keep, x = W - 95, y = gy - 262, w = 150; ctx.fillStyle = 'rgba(20,14,24,.85)'; ctx.fillRect(x - w / 2 - 3, y - 3, w + 6, 16); ctx.fillStyle = kp.flash > 0 ? '#fff' : '#e4574a'; ctx.fillRect(x - w / 2, y, w * clamp(kp.hp / kp.max, 0, 1), 10); }
+    if (G.mode !== 'demo' && !G.war && G.running) drawAim();
     ctx.setTransform(px, 0, 0, px, 0, 0);
     if (G.hurt > 0 && G.mode !== 'demo') { const g = ctx.createLinearGradient(0, 0, W * .35, 0); g.addColorStop(0, `rgba(220,40,30,${.3 * G.hurt})`); g.addColorStop(1, 'rgba(220,40,30,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W * .35, H); }
     if (G.flashIce > 0) { ctx.fillStyle = `rgba(190,235,255,${G.flashIce * .5})`; ctx.fillRect(0, 0, W, H); }
@@ -421,8 +485,8 @@ VA.game = (() => {
     requestAnimationFrame(frame); const d = Math.min(.1, (now - prev) / 1000); prev = now;
     // Struggling device: drop canvas resolution a notch
     if (G.running && !paused && dpr > 1) { slow = Math.max(0, slow + (d > .024 ? 1 : -1)); if (slow > 70) { slow = 0; quality *= .75; resize(); } }
-    if (G.running && !paused) { acc += d; let n = 0; while (acc >= 1 / 60 && n++ < 5) { step(1 / 60); acc -= 1 / 60; if (!G.running) break; } if (n >= 5) acc = 0; }
+    if (G.running && !paused) { acc += d * G.speed; let n = 0; while (acc >= 1 / 60 && n++ < 5 * G.speed) { step(1 / 60); acc -= 1 / 60; if (!G.running) break; } if (n >= 5 * G.speed) acc = 0; }
     render(); on.hud();
   }
-  return { deploy, armyCap, fieldCounts, on, input, render, start() { resize(); requestAnimationFrame(frame); }, resize, startWave, startSandbox, startDemo, release, ability, horde, spawnBoss: () => spawn('boss', { hpScale: sandScale() }), step, setPaused: (v) => { paused = v; acc = 0; input.down = false; }, isPaused: () => paused, isDrag, archer, toWorld: (x, y) => ({ x: x / scale, y: y / scale }), view: () => ({ W, H, gy, scale }) };
+  return { startWar, form, begin, command, warAllies, sumHp, deploy, armyCap, fieldCounts, on, input, render, start() { resize(); requestAnimationFrame(frame); }, resize, startWave, startSandbox, startDemo, release, ability, horde, spawnBoss: () => { const e = spawn('boss', { hpScale: G.war ? 1 : sandScale() }); if (G.war) { G.war.foeN++; G.war.foeHp += e.max; } }, step, setPaused: (v) => { paused = v; acc = 0; input.down = false; }, isPaused: () => paused, isDrag, archer, toWorld: (x, y) => ({ x: x / scale, y: y / scale }), view: () => ({ W, H, gy, scale }) };
 })();

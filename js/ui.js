@@ -6,11 +6,12 @@
   const clock = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : `${Math.floor(s / 60)}m ${Math.floor(s % 60)}s`);
   let screen = 'menu', back = 'menu', pending = null, tab = 'bows', tipT;
 
+  const isFree = () => G.mode === 'sandbox' || !!(G.war && G.war.free), powers = () => (G.mode === 'war' ? VA.WAR_POWERS : ABILITIES);
   function show(s) {
     screen = s; document.body.dataset.screen = s; hideInfo(); game.setPaused(s !== 'play' && G.mode !== 'demo');
-    document.body.classList.toggle('sandbox', G.mode === 'sandbox'); document.body.classList.toggle('reticle', !game.isDrag());
-    if (s === 'menu') drawMenu(); if (s === 'stats') drawStats(); if (s === 'controls') drawControls(); if (s === 'setup') drawSetup(); if (s === 'shop') drawShop();
-    if (s === 'pause') $('quit').textContent = G.mode === 'sandbox' ? 'End and see stats' : 'Quit to menu';
+    document.body.classList.toggle('sandbox', isFree()); document.body.classList.toggle('war', G.mode === 'war'); document.body.classList.toggle('reticle', G.mode !== 'war' && !game.isDrag());
+    if (s === 'menu') drawMenu(); if (s === 'stats') drawStats(); if (s === 'controls') drawControls(); if (s === 'setup') drawSetup(); if (s === 'shop') drawShop(); if (s === 'warpick') VA.war.drawPick(); if (s === 'camp') VA.war.drawCamp(); if (s === 'skirm') VA.war.drawSkirm();
+    if (s === 'pause') $('quit').textContent = G.mode === 'sandbox' ? 'End and see stats' : G.war ? (G.war.free ? 'End battle' : G.war.phase === 'ready' ? 'Back to camp' : 'Retreat to camp') : 'Quit to menu';
   }
 
   // ---- Logo: carved strokes, with a drawn bow standing in for the B ----
@@ -27,7 +28,7 @@
   })();
 
   function drawMenu() {
-    const c = save.campaign; $('campIcon').src = art.icon('crest', 'you'); $('freeIcon').src = art.icon('bow', 'dragon');
+    const c = save.campaign; $('campIcon').src = art.icon('crest', 'you'); $('freeIcon').src = art.icon('bow', 'dragon'); $('warIcon').src = art.icon('troop', 'knight');
     $('campNote').textContent = c.wave > 1 ? `Continue at wave ${c.wave} with ${fmt(c.gold)} gold.` : 'Earn gold, build your arsenal, hold for 25 waves.';
     for (const b of document.querySelectorAll('[data-mute]')) b.textContent = save.settings.mute ? 'Sound: off' : 'Sound: on';
   }
@@ -35,7 +36,7 @@
   // ---- Starting and ending runs ----
   function begin(fn) { if (!save.settings.seen) { pending = fn; back = 'go'; show('controls'); } else fn(); }
   const TIPS = { auto: 'Point at an enemy and hold to shoot. The arc is handled for you.', point: 'Hold to shoot straight at your pointer. Aim high: arrows drop.', pull: 'Drag back from the ring on your tower, then let go. Fast bows keep firing while held.', drag: 'Drag back anywhere, then let go. Fast bows keep firing while held.' };
-  function play(fn) { fn(); buildBar(); show('play'); game.resize(); clearTimeout(tipT); $('tip').classList.remove('on'); tipT = setTimeout(() => { if (screen === 'play') tip(TIPS[save.settings.scheme]); }, 2300); }
+  function play(fn) { fn(); buildBar(); show('play'); game.resize(); clearTimeout(tipT); $('tip').classList.remove('on'); tipT = setTimeout(() => { if (screen === 'play' && !G.war) tip(TIPS[save.settings.scheme]); }, 2300); }
   function tip(s) { const t = $('tip'); t.textContent = s; t.classList.add('on'); clearTimeout(tipT); tipT = setTimeout(() => t.classList.remove('on'), 5500); }
   const startCampaign = () => play(() => game.startWave(save.campaign.wave));
   const startFree = () => play(() => game.startSandbox(save.sandbox));
@@ -55,9 +56,9 @@
     else result('The castle fell', `You keep the ${fmt(G.run.banked)} gold you earned. Spend it and try wave ${G.wave.n} again.`, 'To the armory', () => { $('shopTitle').textContent = 'Armory'; $('shopSum').textContent = 'Rebuild, rearm, try again.'; show('shop'); });
   };
   let again;
-  function result(t, p, btn, fn) {
+  function result(t, p, btn, fn, own) {
     const R = G.run; $('resTitle').textContent = t; $('resText').textContent = p; $('resAgain').textContent = btn; again = fn;
-    $('resTiles').innerHTML = tiles([[fmt(R.kills), 'kills'], [pct(R.hits, R.shots), 'accuracy'], [fmt(R.heads), 'headshots'], [fmt(R.combo), 'best streak'], [fmt(R.shots), 'arrows loosed'], [fmt(R.longest) + ' m', 'longest shot'], [fmt(R.damage), 'damage'], [clock(R.time), 'time']]); show('result');
+    $('resTiles').innerHTML = tiles(own || [[fmt(R.kills), 'kills'], [pct(R.hits, R.shots), 'accuracy'], [fmt(R.heads), 'headshots'], [fmt(R.combo), 'best streak'], [fmt(R.shots), 'arrows loosed'], [fmt(R.longest) + ' m', 'longest shot'], [fmt(R.damage), 'damage'], [clock(R.time), 'time']]); show('result');
   }
   const tiles = (a) => a.map(([b, s]) => `<div class="tile"><b>${b}</b><small>${s}</small></div>`).join('');
 
@@ -66,13 +67,13 @@
   function buildBar() {
     const bows = VA.BOW_ORDER.filter((b) => G.bows.includes(b)), arrows = VA.ARROW_ORDER.filter((a) => G.arrowsOwned.includes(a));
     $('bows').innerHTML = bows.map((b) => slot('', art.icon('bow', b), '', BOWS[b].name)).join(''); $('arrows').innerHTML = arrows.map((a, i) => slot('', art.icon('arrow', a), i + 1, `${ARROWS[a].name}: ${ARROWS[a].desc}`)).join('');
-    $('abils').innerHTML = Object.entries(ABILITIES).map(([k, a]) => slot('', art.icon('abil', k), a.key, `${a.name}: ${a.desc}`).replace('</button>', '<span></span></button>')).join('');
+    $('abils').innerHTML = Object.entries(powers()).map(([k, a]) => slot('', art.icon('abil', k), a.key, `${a.name}: ${a.desc}`).replace('</button>', '<span></span></button>')).join('');
     [...$('bows').children].forEach((el, i) => { el.dataset.id = bows[i]; el.onclick = () => { if (el.classList.contains('on')) $('bows').classList.toggle('open'); else { setBow(bows[i]); $('bows').classList.remove('open'); } el.blur(); }; });
     [...$('arrows').children].forEach((el, i) => { el.dataset.id = arrows[i]; el.onclick = () => { setArrow(arrows[i]); el.blur(); }; });
-    [...$('abils').children].forEach((el, i) => { el.dataset.id = Object.keys(ABILITIES)[i]; el.onclick = () => { game.ability(el.dataset.id); el.blur(); }; });
+    [...$('abils').children].forEach((el, i) => { el.dataset.id = Object.keys(powers())[i]; el.onclick = () => { game.ability(el.dataset.id); el.blur(); }; });
     $('army').innerHTML = VA.TROOP_ORDER.map((k) => slot('troop', art.icon('troop', k), TROOPS[k].key, `Deploy ${TROOPS[k].name}: ${TROOPS[k].desc}`).replace('</button>', '<em></em></button>')).join('') + slot('stance', '', 'R', 'Army orders').replace('</button>', '<em></em></button>');
     [...$('army').children].forEach((el, i) => { const id = VA.TROOP_ORDER[i] || 'stance'; el.dataset.id = id; el.onclick = () => { id === 'stance' ? order() : send(id); el.blur(); }; });
-    memo.stance = ''; mark();
+    memo.stance = ''; mark(); if (G.war) VA.war.build();
   }
   function send(id) {
     const why = game.deploy(id); if (!why || why === 'no') return; const el = [...$('army').children].find((q) => q.dataset.id === id); el.classList.remove('deny'); void el.offsetWidth; el.classList.add('deny');
@@ -95,10 +96,10 @@
   const meter = (label, v, max, text) => `<div class="mt"><span>${label}</span><div>${Array.from({ length: 6 }, (_, i) => `<i class="${i < Math.max(1, Math.round((v / max) * 6)) ? 'f' : ''}"></i>`).join('')}</div><b>${text}</b></div>`;
   function infoHtml(kind, id, short) {
     if (kind === 'stance') { const go = G.stance === 'charge'; return `<div class="it"><img class="big" src="${art.icon('stance', G.stance)}" alt=""><div><div class="ih"><strong>${go ? 'Charge' : 'Hold the line'}</strong><kbd>R</kbd></div><span class="tag">Current order</span></div></div><p>${go ? 'Troops push out towards the enemy keep.' : 'Troops guard the ground in front of your wall.'} Click to switch.</p><div class="fact"><span>In the field</span><b>${G.allies.length} of ${game.armyCap()}</b></div>`; }
-    const D = (kind === 'troop' ? TROOPS : kind === 'arrow' ? ARROWS : kind === 'bow' ? BOWS : ABILITIES)[id], sym = kind === 'abil' || kind === 'troop' ? '' : `<img src="${art.icon('glyph', id)}" alt="">`, tag = `<span class="tag">${sym}${D.tag}</span>`;
+    const D = (kind === 'troop' ? TROOPS : kind === 'arrow' ? ARROWS : kind === 'bow' ? BOWS : powers())[id], sym = kind === 'abil' || kind === 'troop' ? '' : `<img src="${art.icon('glyph', id)}" alt="">`, tag = `<span class="tag">${sym}${D.tag}</span>`;
     if (short) return `<div class="ih"><strong>${D.name}</strong>${tag}</div>`;
     const key = kind === 'arrow' ? VA.ARROW_ORDER.filter((a) => G.arrowsOwned.includes(a)).indexOf(id) + 1 : kind === 'bow' ? 'Q / E' : D.key; let rows = '';
-    if (kind === 'troop') { const have = save.campaign.army[id] || 0; rows = meter('Health', Math.sqrt(D.hp), Math.sqrt(420), D.hp) + (D.heal ? meter('Healing', D.heal, 20, `${D.heal} / sec`) : meter('Damage', Math.sqrt(D.dmg), Math.sqrt(36), D.dmg)) + `<div class="fact"><span>Cost</span><b>${G.mode === 'sandbox' ? 'Free in Free Fire' : have ? `${have} in reserve, then ${D.price} gold` : `${D.price} gold`}</b></div>`; }
+    if (kind === 'troop') { const have = save.campaign.army[id] || 0; rows = meter('Health', Math.sqrt(D.hp), Math.sqrt(420), D.hp) + (D.heal ? meter('Healing', D.heal, 20, `${D.heal} / sec`) : meter('Damage', Math.sqrt(D.dmg), Math.sqrt(36), D.dmg)) + `<div class="fact"><span>Cost</span><b>${G.war ? 'Free in Skirmish' : G.mode === 'sandbox' ? 'Free in Free Fire' : have ? `${have} in reserve, then ${D.price} gold` : `${D.price} gold`}</b></div>`; }
     else if (kind === 'bow') { const per = D.dmg * D.shots, rt = D.rate * D.shots; rows = meter('Damage', Math.sqrt(per), Math.sqrt(135), D.shots > 1 ? `${D.dmg} × ${D.shots}` : D.dmg) + meter('Fire rate', Math.sqrt(rt), Math.sqrt(30), `${rt.toFixed(rt < 10 ? 1 : 0)} / sec`); }
     else if (kind === 'arrow') { const c = G.mode === 'sandbox' ? 0 : D.focus * Math.max(.3, Math.min(2.2, BOWS[G.bow].dmg * BOWS[G.bow].shots / 34)); rows = `<div class="fact"><span>Focus</span><b>${c ? `${c.toFixed(c < 10 ? 1 : 0)} per shot with this bow` : D.focus ? 'Unlimited in Free Fire' : 'None, always free'}</b></div>`; }
     else { const cd = D.cd * (G.mode === 'sandbox' ? .3 : 1); rows = `<div class="fact"><span>Recharge</span><b>${Math.round(cd)} seconds</b></div>`; }
@@ -127,17 +128,19 @@
   const set = (id, v) => { if (memo[id] !== v) { memo[id] = v; $(id).textContent = v; } }, fill = (id, v) => { v = Math.max(0, Math.min(1, v)).toFixed(3); if (memo[id] !== v) { memo[id] = v; $(id).style.transform = `scaleX(${v})`; } }, img = (id, s) => { if (memo[id] !== s) { memo[id] = s; $(id).src = s; } };
   let lastCombo = 0;
   game.on.hud = () => {
-    if (screen !== 'play') return; const R = G.run, sand = G.mode === 'sandbox';
-    img('hudCrest', art.icon('crest', 'you')); img('foeCrest', art.icon('crest', G.kingdom)); fill('hpFill', G.hp / G.maxHp); set('hpText', G.unbreakable ? 'Unbreakable' : `${fmt(G.hp)} / ${fmt(G.maxHp)}`);
+    if (screen !== 'play') return; const R = G.run, sand = isFree(), war = G.war;
+    img('hudCrest', art.icon('crest', 'you')); img('foeCrest', art.icon('crest', G.kingdom)); $('lostBox').style.display = war ? '' : 'none'; if (war) { VA.war.hud(set, fill); if (sand) armyHud(true); $('goldBox').style.display = $('kpmBox').style.display = $('fpFill').parentNode.style.display = 'none'; bossHud(); powerHud(false); return; }
+    fill('hpFill', G.hp / G.maxHp); set('hpText', G.unbreakable ? 'Unbreakable' : `${fmt(G.hp)} / ${fmt(G.maxHp)}`);
     $('fpFill').parentNode.style.display = sand ? 'none' : ''; fill('fpFill', G.focus / G.maxFocus); $('fpFill').parentNode.classList.toggle('dry', G.dryT > 0);
     set('waveName', sand ? KINGDOMS[G.kingdom].name : `Wave ${G.wave.n}: ${KINGDOMS[G.kingdom].name}`);
     fill('waveFill', sand ? (G.opt.kingdom === 'mixed' ? G.kT / 45 : 1) : 1 - (G.total - G.qi + G.enemies.length) / G.total);
     set('kills', fmt(R.kills)); set('gold', fmt(save.campaign.gold)); armyHud(sand); set('kpm', R.time < 60 ? fmt(R.kills / Math.max(R.time, 8) * 60) : fmt(R.recent.length)); set('acc', pct(R.hits, R.shots)); $('goldBox').style.display = sand ? 'none' : ''; $('kpmBox').style.display = sand ? '' : 'none';
     const cb = $('combo'); cb.classList.toggle('on', G.combo >= 5); if (G.combo !== lastCombo) { if (G.combo > lastCombo && G.combo >= 5) { cb.firstElementChild.textContent = G.combo; cb.classList.remove('pop'); void cb.offsetWidth; cb.classList.add('pop'); } lastCombo = G.combo; }
-    const boss = G.enemies.find((e) => e.type === 'boss'); $('bossBar').classList.toggle('on', !!boss); if (boss) { set('bossName', VA.FOE_NAMES[boss.kid].boss); fill('bossFill', boss.hp / boss.max); }
-    for (const el of $('abils').children) { const id = el.dataset.id, t = G.abil[id], full = ABILITIES[id].cd * (sand ? .3 : 1), key = Math.ceil(t * 5); if (el._k !== key) { el._k = key; el.style.setProperty('--cd', t / full); el.lastElementChild.textContent = t > 0 ? Math.ceil(t) : ''; el.classList.toggle('ready', t <= 0); } }
+    bossHud(); powerHud(sand);
     if (!sand) { const b = BOWS[G.bow]; for (const el of $('arrows').children) el.classList.toggle('poor', G.focus < ARROWS[el.dataset.id].focus * Math.max(.3, Math.min(2.2, b.dmg * b.shots / 34))); }
   };
+  function bossHud() { const boss = G.enemies.find((e) => e.type === 'boss'); $('bossBar').classList.toggle('on', !!boss); if (boss) { set('bossName', VA.FOE_NAMES[boss.kid].boss); fill('bossFill', boss.hp / boss.max); } }
+  function powerHud(sand) { for (const el of $('abils').children) { const id = el.dataset.id, t = G.abil[id], full = powers()[id].cd * (sand ? .3 : 1), key = Math.ceil(t * 5); if (el._k !== key) { el._k = key; el.style.setProperty('--cd', t / full); el.lastElementChild.textContent = t > 0 ? Math.ceil(t) : ''; el.classList.toggle('ready', t <= 0); } } }
   game.on.callout = (a, b, minor) => { const c = $('callout'); if (minor && c.classList.contains('on') && !c.classList.contains('minor') && performance.now() - (c._t || 0) < 2300) return; c._t = performance.now(); c.children[0].textContent = a; c.children[1].textContent = b; c.className = minor ? 'minor' : ''; void c.offsetWidth; c.classList.add('on'); };
 
   // ---- Armory ----
@@ -184,16 +187,16 @@
 
   // ---- Stats ----
   function drawStats() {
-    const S = save.stats; $('statTiles').innerHTML = tiles([[fmt(S.kills), 'kills'], [pct(S.hits, S.shots), 'accuracy'], [fmt(S.heads), 'headshots'], [fmt(S.combo), 'best streak'], [fmt(S.bestRun), 'most kills in one run'], [fmt(S.longest) + ' m', 'longest shot'], [fmt(S.shots), 'arrows loosed'], [fmt(S.damage), 'damage dealt'], [fmt(S.waves), 'waves held'], [fmt(S.bosses), 'bosses beaten'], [fmt(S.army), 'kills by your army'], [fmt(S.deployed), 'soldiers deployed'], [fmt(S.gold), 'gold earned'], [clock(S.time), 'time played']]);
+    const S = save.stats; $('statTiles').innerHTML = tiles([[fmt(S.kills), 'kills'], [pct(S.hits, S.shots), 'accuracy'], [fmt(S.heads), 'headshots'], [fmt(S.combo), 'best streak'], [fmt(S.bestRun), 'most kills in one run'], [fmt(S.longest) + ' m', 'longest shot'], [fmt(S.shots), 'arrows loosed'], [fmt(S.damage), 'damage dealt'], [fmt(S.waves), 'waves held'], [fmt(S.bosses), 'bosses beaten'], [fmt(S.battlesWon), 'battles won'], [fmt(S.army), 'kills by your army'], [fmt(S.deployed), 'soldiers deployed'], [fmt(S.gold), 'gold earned'], [clock(S.time), 'time played']]);
     const bars = (ids, src, name, ic) => { const mx = Math.max(1, ...ids.map((i) => src[i] || 0)); return ids.map((i) => `<div class="hb"><img src="${ic(i)}" alt=""><span>${name(i)}</span><div><i style="width:${((src[i] || 0) / mx) * 100}%"></i></div><b>${fmt(src[i] || 0)}</b></div>`).join(''); };
     $('chArrow').innerHTML = bars(VA.ARROW_ORDER, S.byArrow, (i) => ARROWS[i].name, (i) => art.icon('arrow', i)); $('chKing').innerHTML = bars(VA.KINGDOM_ORDER, S.byKingdom, (i) => KINGDOMS[i].name.split(' ')[0], (i) => art.icon('crest', i)); $('wipe').textContent = 'Reset progress'; wipeArm = false;
   }
-  let wipeArm = false; $('wipe').onclick = () => { if (!wipeArm) { wipeArm = true; $('wipe').textContent = 'Tap again to erase campaign and stats'; return; } save.campaign = VA.freshCampaign(); save.stats = VA.freshStats(); persist(); drawStats(); };
+  let wipeArm = false; $('wipe').onclick = () => { if (!wipeArm) { wipeArm = true; $('wipe').textContent = 'Tap again to erase campaign and stats'; return; } save.campaign = VA.freshCampaign(); save.war = VA.freshWar(); save.stats = VA.freshStats(); persist(); drawStats(); };
 
   // ---- Buttons ----
   $('goCampaign').onclick = () => { const c = save.campaign; if (c.wave > 1) { $('shopTitle').textContent = 'Armory'; $('shopSum').textContent = 'Stock up before the next wave.'; show('shop'); } else begin(startCampaign); };
   $('goFree').onclick = () => show('setup'); $('startFree').onclick = () => begin(startFree); $('shopGo').onclick = () => begin(startCampaign); $('shopQuit').onclick = $('resMenu').onclick = toMenu; $('resAgain').onclick = () => again();
-  $('pauseBtn').onclick = () => show('pause'); $('resume').onclick = () => show('play'); $('quit').onclick = () => { bank(); if (G.mode === 'sandbox') { G.running = false; result('Battle over', `You held for ${clock(G.run.time)}.`, 'Go again', () => startFree()); } else toMenu(); };
+  $('pauseBtn').onclick = () => show('pause'); $('resume').onclick = () => show('play'); $('quit').onclick = () => { if (G.war) return VA.war.quit(); bank(); if (G.mode === 'sandbox') { G.running = false; result('Battle over', `You held for ${clock(G.run.time)}.`, 'Go again', () => startFree()); } else toMenu(); };
   $('hordeBtn').onclick = (e) => { game.horde(40); e.currentTarget.blur(); }; $('bossBtn').onclick = (e) => { game.spawnBoss(); e.currentTarget.blur(); };
   for (const b of document.querySelectorAll('[data-go]')) b.addEventListener('click', () => { if (b.dataset.go === 'controls') back = screen; show(b.dataset.go); });
   function mute() { save.settings.mute = !save.settings.mute; persist(); drawMenu(); } for (const b of document.querySelectorAll('[data-mute]')) b.onclick = mute;
@@ -210,17 +213,19 @@
   stage.addEventListener('pointermove', (e) => { if (pid === null ? e.pointerType === 'mouse' : e.pointerId === pid) move(e); });
   stage.addEventListener('pointerup', (e) => { if (e.pointerId === pid) { move(e); pid = null; game.release(); } }); stage.addEventListener('pointercancel', (e) => { if (e.pointerId === pid) { pid = null; I.down = false; } });
   for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, audio.unlock, { passive: true }); addEventListener('contextmenu', (e) => e.preventDefault());
-  stage.addEventListener('wheel', (e) => { if (screen === 'play') cycleBow(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+  stage.addEventListener('wheel', (e) => { if (screen === 'play' && !G.war) cycleBow(e.deltaY > 0 ? 1 : -1); }, { passive: true });
   addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase(); if (k === 'm') return mute();
-    if (k === 'p' || k === 'escape') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); else if (k === 'escape' && (screen === 'setup' || screen === 'stats')) show('menu'); return; }
-    if (screen !== 'play') return; if (k >= '1' && k <= '9') { const el = $('arrows').children[k - 1]; if (el) setArrow(el.dataset.id); }
-    else if (k === 'q') cycleBow(-1); else if (k === 'e') cycleBow(1); else if (k === ' ') { if (!game.isDrag()) { I.down = true; e.preventDefault(); } } else if (k === 'r') order(); else if (VA.TROOP_ORDER.some((t) => TROOPS[t].key.toLowerCase() === k)) send(VA.TROOP_ORDER.find((t) => TROOPS[t].key.toLowerCase() === k)); else for (const id in ABILITIES) if (ABILITIES[id].key.toLowerCase() === k) game.ability(id);
+    if (k === 'p' || k === 'escape') { if (screen === 'play') show('pause'); else if (screen === 'pause') show('play'); else if (k === 'escape' && (screen === 'setup' || screen === 'stats' || screen === 'warpick')) show('menu'); else if (k === 'escape' && (screen === 'camp' || screen === 'skirm')) show('warpick'); return; }
+    if (screen !== 'play') return; if (G.war) { if (VA.war.key(k)) { e.preventDefault(); return; } if ('123456789qe'.includes(k)) return; }
+    if (k >= '1' && k <= '9') { const el = $('arrows').children[k - 1]; if (el) setArrow(el.dataset.id); }
+    else if (k === 'q') cycleBow(-1); else if (k === 'e') cycleBow(1); else if (k === ' ') { if (!game.isDrag()) { I.down = true; e.preventDefault(); } } else if (k === 'r') order(); else if (VA.TROOP_ORDER.some((t) => TROOPS[t].key.toLowerCase() === k)) send(VA.TROOP_ORDER.find((t) => TROOPS[t].key.toLowerCase() === k)); else for (const id in powers()) if (powers()[id].key.toLowerCase() === k) game.ability(id);
   });
   addEventListener('keyup', (e) => { if (e.key === ' ' && pid === null) I.down = false; });
   addEventListener('resize', game.resize); document.addEventListener('visibilitychange', () => { if (document.hidden) { if (screen === 'play') show('pause'); keep(); } }); addEventListener('pagehide', keep);
 
   function keep() { if (G.mode === 'campaign') save.campaign.field = game.fieldCounts(); persist(); delete save.campaign.field; } // remember troops in the field if the page is closed
 
+  VA.ui = { $, show, play, tip, tiles, result, fmt, clock, slot };
   game.start(); toMenu();
 })();

@@ -290,7 +290,7 @@ VA.art = (() => {
     else if (g === 'pierce') { c.lineWidth = 2.4; L([[-3, -8], [-3, 8]], [[2.6, -8], [2.6, 8]]); c.lineWidth = 2.8; L([[-10, 0], [9, 0]], [[6, -3.4], [9.6, 0], [6, 3.4]]); }
   }
   const BOWTINT = { long: '#e0a468', swift: '#4fd0c2', tri: '#7fb2ff', gat: '#cfd4de', ball: '#e2ab4a', dragon: '#ff7a5c' };
-  const tint = (kind, id) => (kind === 'arrow' ? VA.ARROWS[id].color : kind === 'bow' ? BOWTINT[id] : kind === 'troop' ? '#6fd3c9' : kind === 'stance' ? '#e2ab4a' : VA.ABILITIES[id].color);
+  const tint = (kind, id) => (kind === 'arrow' ? VA.ARROWS[id].color : kind === 'bow' ? BOWTINT[id] : kind === 'troop' ? '#6fd3c9' : kind === 'stance' ? '#e2ab4a' : (VA.ABILITIES[id] || VA.WAR_POWERS[id]).color);
 
   // ---- Icons for buttons (returned as data URLs) ----
   const icons = {};
@@ -312,6 +312,8 @@ VA.art = (() => {
     else if (kind === 'crest') crest(c, id, 44);
     else if (id === 'storm') { const g = c.createRadialGradient(0, 0, 4, 0, 0, 56); g.addColorStop(0, '#ff8a3c88'); g.addColorStop(1, '#ff8a3c00'); c.fillStyle = g; c.fillRect(-56, -56, 112, 112); for (const [x, y, s] of [[-24, 8, 1.7], [30, 2, 1.7], [4, 30, 2.2]]) { c.save(); c.translate(x, y); c.rotate(1.9); c.scale(s, s); arrow(c, 'fire', 24); c.restore(); } }
     else if (id === 'freeze') { const g = c.createRadialGradient(0, 0, 4, 0, 0, 56); g.addColorStop(0, '#8fe3ffaa'); g.addColorStop(1, '#8fe3ff00'); c.fillStyle = g; c.fillRect(-56, -56, 112, 112); c.lineCap = 'round'; for (const [w, col] of [[14, INK], [8, '#8fdcf8'], [3, '#fff']]) { c.lineWidth = w; c.strokeStyle = col; for (let i = 0; i < 6; i++) { c.save(); c.rotate(i * TAU / 6); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -40); c.moveTo(-11, -36); c.lineTo(0, -25); c.lineTo(11, -36); c.stroke(); c.restore(); } } }
+    else if (id === 'rally') { c.save(); c.rotate(-.25); c.beginPath(); c.moveTo(-40, 14); c.quadraticCurveTo(-6, 40, 14, 2); c.quadraticCurveTo(22, -16, 20, -30); c.lineTo(46, -20); c.quadraticCurveTo(44, 18, 18, 34); c.quadraticCurveTo(-14, 48, -44, 24); c.closePath(); c.fillStyle = '#f3e3bd'; c.fill(); c.lineWidth = 4; c.strokeStyle = INK; c.stroke(); oval(c, 33, -26, 15, 6.5, '#8a5f36', .38, 3.5); joint(c, [[-20, 21], [-17, 34]], 6, '#e2ab4a'); joint(c, [[11, 6], [26, 20]], 6, '#e2ab4a'); c.restore(); c.lineCap = 'round'; c.strokeStyle = '#ffd25e'; c.lineWidth = 5; for (const [a, b, d, e] of [[-4, -22, -16, -34], [8, -36, 2, -48], [-10, -6, -26, -10]]) { c.beginPath(); c.moveTo(a, b); c.lineTo(d, e); c.stroke(); } }
+    else if (id === 'medic') { c.beginPath(); c.moveTo(0, 40); c.bezierCurveTo(-60, 0, -40, -46, 0, -20); c.bezierCurveTo(40, -46, 60, 0, 0, 40); c.fillStyle = '#e4574a'; c.fill(); c.lineWidth = 4.5; c.strokeStyle = INK; c.stroke(); solid(c, [[-7, 20], [-7, 7], [-20, 7], [-20, -6], [-7, -6], [-7, -19], [7, -19], [7, -6], [20, -6], [20, 7], [7, 7], [7, 20]], '#fff6e4', 3); }
     else if (id === 'mend') { const wall = [[-34, 38], [-34, -14], [-40, -14], [-40, -36], [-24, -36], [-24, -26], [-9, -26], [-9, -36], [9, -36], [9, -26], [24, -26], [24, -36], [40, -36], [40, -14], [34, -14], [34, 38]]; solid(c, wall, '#b9b2a4', 4); c.fillStyle = '#8d8579'; for (const [x, y] of [[-28, -8], [16, -10], [-29, 22], [18, 24]]) c.fillRect(x, y, 13, 7); solid(c, [[-8, 30], [-8, 13], [-24, 13], [-24, -3], [-8, -3], [-8, -19], [8, -19], [8, -3], [24, -3], [24, 13], [8, 13], [8, 30]], '#5fd07a', 3.5); }
     else if (kind === 'up') upIcon(c, id);
     return (icons[key] = cv.toDataURL());

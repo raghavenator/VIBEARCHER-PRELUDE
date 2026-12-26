@@ -157,13 +157,49 @@ VA.buildWave = (n) => {
   return { n, kingdom, queue, hpScale: 1 + 0.12 * (n - 1) + 0.005 * (n - 1) ** 2, bonus: 30 + n * 9 };
 };
 
+// ---- War: army against army ----
+VA.WAR_POWERS = {
+  storm: { name: 'Arrow Storm', tag: 'Hits the whole field', key: 'Z', cd: 45, color: '#ff8a3c', desc: 'Your castle archers rain arrows on the enemy' },
+  rally: { name: 'War Horn',    tag: 'Stronger and faster', key: 'X', cd: 40, color: '#ffd25e', desc: 'Your army moves and hits 40% harder for 7 seconds' },
+  medic: { name: 'Field Medics',tag: 'Heals the army', key: 'C', cd: 50, color: '#7fe08a', desc: 'Every soldier recovers 40% health' },
+};
+VA.GROUPS = { inf: { name: 'Infantry', icon: 'footman', of: ['footman', 'guard', 'champion'] }, rng: { name: 'Ranged', icon: 'ranger', of: ['ranger', 'cleric'] }, cav: { name: 'Cavalry', icon: 'knight', of: ['knight'] } };
+VA.groupOf = (id) => Object.keys(VA.GROUPS).find((g) => VA.GROUPS[g].of.includes(id));
+VA.FORMATIONS = {
+  line:   { name: 'Battle line', desc: 'Balanced ranks. Archers safe at the back.' },
+  wall:   { name: 'Shield wall', desc: 'Infantry on Hold take 30% less damage.' },
+  wedge:  { name: 'Wedge',       desc: 'Hits 30% harder for the first 12 seconds.' },
+  loose:  { name: 'Loose order', desc: 'Arrows and rocks do half damage.' },
+};
+VA.WAR_UPS = {
+  arms:    { name: 'Sharper steel', max: 8, base: 90,  grow: 1.4,  desc: '+12% damage for every soldier' },
+  armour:  { name: 'Better armour', max: 8, base: 90,  grow: 1.4,  desc: '+12% health for every soldier' },
+  command: { name: 'Command tent',  max: 8, base: 70,  grow: 1.35, desc: 'Lead 6 more soldiers' },
+  medics:  { name: 'Infirmary',     max: 5, base: 80,  grow: 1.5,  desc: '10% more of your fallen recover' },
+  supply:  { name: 'Supply lines',  max: 5, base: 100, grow: 1.5,  desc: '+15% gold from every battle' },
+};
+VA.WAR_LAST = 15;
+VA.WAR_STAGES = ['Border clash', 'Open field', 'Siege'];
+VA.warInfo = (n) => { const kingdom = VA.KINGDOM_ORDER[Math.floor((n - 1) / 3) % 5], stage = (n - 1) % 3; return { n, kingdom, stage, siege: stage === 2, name: VA.WAR_STAGES[stage] }; };
+VA.warCap = () => 24 + 6 * (VA.save.war.up.command || 0);
+// The defending army for a conquest battle: { type: count }
+VA.warFoes = (n) => {
+  const { kingdom, siege } = VA.warInfo(n), mix = VA.mixFor(Math.min(20, 2 + n * 1.5), kingdom), foes = {};
+  let budget = 14 + n * 9 + n * n * 0.75; if (siege) { foes.boss = 1; budget *= 0.75; }
+  while (budget > 0) { const t = VA.pickFrom(mix); foes[t] = (foes[t] || 0) + 1; budget -= VA.FOES[t].w; }
+  return foes;
+};
+VA.warLoot = (n, win) => Math.round((win ? 90 + n * 38 : 80 + n * 38) * (1 + 0.15 * (VA.save.war.up.supply || 0)));
+VA.freshWar = () => ({ battle: 1, gold: 120, army: { footman: 8, guard: 2, ranger: 4 }, up: {}, formation: 'line', won: false, foes: null, foesFor: 0 });
+
 // ---- Save data ----
 const SAVE_KEY = 'vibearcher-prelude-v1';
 VA.freshCampaign = () => ({ wave: 1, gold: 0, bows: ['long'], arrows: ['iron'], up: {}, army: { footman: 3 }, bow: 'long', arrow: 'iron', won: false });
-VA.freshStats = () => ({ kills: 0, shots: 0, hits: 0, heads: 0, damage: 0, gold: 0, longest: 0, combo: 0, time: 0, waves: 0, bosses: 0, bestRun: 0, army: 0, deployed: 0, byArrow: {}, byKingdom: {}, byFoe: {} });
+VA.freshStats = () => ({ kills: 0, shots: 0, hits: 0, heads: 0, damage: 0, gold: 0, longest: 0, combo: 0, time: 0, waves: 0, bosses: 0, bestRun: 0, army: 0, deployed: 0, battlesWon: 0, battlesLost: 0, byArrow: {}, byKingdom: {}, byFoe: {} });
 VA.save = {
   campaign: VA.freshCampaign(), stats: VA.freshStats(),
   settings: { scheme: 'auto', mute: false, shake: true, guide: true },
+  war: VA.freshWar(), skirmish: { kingdom: 'ash', mine: { footman: 15, guard: 6, ranger: 10, cleric: 2, knight: 5, champion: 2 }, foes: { grunt: 40, runner: 10, shield: 12, archer: 12, rider: 6, brute: 5 }, formation: 'line' },
   sandbox: { kingdom: 'mixed', intensity: 'steady', unbreakable: false },
 };
 try {

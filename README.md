@@ -11,6 +11,10 @@ A browser archery defence game for desktop and mobile. Hold the tower, choose a 
 
 Deploy six kinds of troops from your gate: Footman, Guard, Ranger, Cleric, Knight and Champion. In the campaign they cost gold, either recruited ahead of time in the armory or bought mid-battle, and survivors come home after each wave. In Free Fire they are free. Order them to hold the line or charge.
 
+## War
+
+Army against army, with you giving the orders. **Conquest** starts you with 14 soldiers: win battles, recruit, upgrade and take five kingdoms, each ending in a siege. Part of your fallen recover after every battle. **Skirmish** lets you build both armies freely and send in more mid-battle. Pick a formation, then tell infantry, ranged and cavalry to advance, hold or fall back.
+
 ## Controls
 
 Pick one under Controls, at any time:
