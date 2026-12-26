@@ -58,15 +58,16 @@
   // ---- Skirmish: build both armies ----
   const MAXES = { mine: 120, foes: 200 };
   const PRESETS = {
-    even:   ['Even fight', { footman: 15, guard: 6, ranger: 10, cleric: 2, knight: 5, champion: 2 }, { grunt: 40, runner: 10, shield: 12, archer: 12, rider: 6, brute: 5 }],
-    horde:  ['Outnumbered', { footman: 10, guard: 14, ranger: 16, cleric: 5, knight: 4, champion: 5 }, { grunt: 90, runner: 50, shield: 10, archer: 15 }],
-    giants: ['Clash of giants', { champion: 14, cleric: 4 }, { brute: 22, boss: 1, shaman: 4 }],
-    cav:    ['Cavalry charge', { knight: 30 }, { rider: 34, flyer: 6 }],
+    even:   ['Even fight', { footman: 15, guard: 6, ranger: 10, cleric: 2, knight: 5, champion: 2 }, { grunt: 13, runner: 4, shield: 7, archer: 9, rider: 6, brute: 8, shaman: 2 }],
+    horde:  ["You're outnumbered", { footman: 9, guard: 8, ranger: 11, cleric: 3, knight: 3, champion: 2 }, { grunt: 90, runner: 50, shield: 10, archer: 15 }],
+    swarm:  ["They're outnumbered", { footman: 70, guard: 10, ranger: 25, knight: 5 }, { shield: 10, archer: 10, shaman: 4, rider: 8, brute: 12, boss: 1 }],
+    giants: ['Clash of giants', { champion: 14, cleric: 4 }, { brute: 14, shaman: 3, boss: 1 }],
+    cav:    ['Cavalry charge', { knight: 30 }, { rider: 41, flyer: 6 }],
   };
   const FOE_IDS = ['grunt', 'runner', 'shield', 'archer', 'shaman', 'rider', 'flyer', 'brute', 'siege', 'boss'];
   function drawSkirm() {
     const s = save.skirmish, m = sum(s.mine), f = sum(s.foes), tops = [$('skMine').scrollTop, $('skFoes').scrollTop];
-    $('skPresets').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<button data-k="${k}">${p[0]}</button>`).join('');
+    $('skPresets').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<button data-k="${k}">${p[0]}<small>${sum(p[1])} v ${sum(p[2])}</small></button>`).join('');
     $('skKingdom').innerHTML = VA.KINGDOM_ORDER.map((k) => `<button data-k="${k}" class="${s.kingdom === k ? 'on' : ''}" aria-label="${KINGDOMS[k].name}" title="${KINGDOMS[k].name}"><img src="${art.icon('crest', k)}" alt=""></button>`).join('');
     $('skMineN').textContent = `${m} of ${MAXES.mine}`; $('skFoesN').textContent = `${f} of ${MAXES.foes}`; $('skFoeName').textContent = KINGDOMS[s.kingdom].name;
     $('skMine').innerHTML = VA.TROOP_ORDER.map((id) => unit(id, art.icon('troop', id), TROOPS[id].name, TROOPS[id].tag, s.mine[id] || 0, s.mine[id] > 0, m < MAXES.mine)).join('');

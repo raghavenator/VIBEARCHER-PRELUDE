@@ -199,7 +199,7 @@ VA.freshStats = () => ({ kills: 0, shots: 0, hits: 0, heads: 0, damage: 0, gold:
 VA.save = {
   campaign: VA.freshCampaign(), stats: VA.freshStats(),
   settings: { scheme: 'auto', mute: false, shake: true, guide: true },
-  war: VA.freshWar(), skirmish: { kingdom: 'ash', mine: { footman: 15, guard: 6, ranger: 10, cleric: 2, knight: 5, champion: 2 }, foes: { grunt: 40, runner: 10, shield: 12, archer: 12, rider: 6, brute: 5 }, formation: 'line' },
+  war: VA.freshWar(), skirmish: { kingdom: 'ash', mine: { footman: 15, guard: 6, ranger: 10, cleric: 2, knight: 5, champion: 2 }, foes: { grunt: 13, runner: 4, shield: 7, archer: 9, rider: 6, brute: 8, shaman: 2 }, formation: 'line' },
   sandbox: { kingdom: 'mixed', intensity: 'steady', unbreakable: false },
 };
 try {

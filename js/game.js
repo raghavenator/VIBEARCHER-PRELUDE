@@ -66,7 +66,7 @@ VA.game = (() => {
     on.callout(o.free ? 'Skirmish' : VA.warInfo(o.n).name, KINGDOMS[o.kingdom].name); VA.audio.play('horn');
   }
   const sumHp = (l) => { let s = 0; for (const e of l) if (!e.gone) s += Math.max(0, e.hp); return s; };
-  const foeScale = () => (G.war && !G.war.free ? 1.3 + .055 * (G.war.n - 1) : 1.2);
+  const foeScale = () => (G.war && !G.war.free ? 1.3 + .055 * (G.war.n - 1) : G.war ? 2.2 : 1.2);
   // Give every soldier a place in the formation
   function form(kind, snap) {
     const w = G.war; w.formation = kind; const span = W - WALL, tight = kind === 'wall' ? .55 : kind === 'loose' ? 1.6 : 1, front = WALL + span * (kind === 'wedge' ? .3 : .27);
@@ -94,7 +94,7 @@ VA.game = (() => {
     const a = e.foe; if (!a) return; const d = a.x - e.x, gap = Math.abs(d) - (e.f.fly ? 0 : e.f.hw + a.f.hw), reach = e.f.range ? e.f.range * (W < 1200 ? .5 : .85) : e.f.fly ? 16 : 10 + e.lane * 6; e.dir = d > 0 ? 1 : -1;
     if (e.f.fly) { e.alt0 ??= e.alt; const low = gap <= 60 ? 42 : e.alt0; e.alt += clamp(low - e.alt, -200 * dt, 120 * dt); e.ph += dt * 10; }
     if (gap > reach) { e.x += Math.min(Math.abs(d), e.spd * k * dt) * e.dir; e.ph += e.spd * k * dt * .115 / Math.sqrt(e.f.s); return; }
-    if ((e.atk -= dt * k) > 0) return; e.lunge = 1; e.atk = e.f.rate || 1.15; const dm = e.f.dmg * 1.6 * (1 + .03 * ((G.war.free ? 1 : G.war.n) - 1));
+    if ((e.atk -= dt * k) > 0) return; e.lunge = 1; e.atk = e.f.rate || 1.15; const dm = e.f.dmg * 1.6 * (G.war.free ? 1.8 : 1 + .03 * (G.war.n - 1));
     if (e.f.range) { const T = e.type === 'siege' ? 1.3 : .8, x = e.x + 14 * e.dir, y = e.y - e.f.h * .8, tx = a.x, ty = a.y - a.f.h * .5; G.shots.push({ mark: a, x, y, vx: (tx - x) / T, vy: (ty - y) / T - GRAV * T / 2, t: T, d: dm, big: e.type === 'siege', kid: e.kid, magic: e.type === 'shaman' }); }
     else { hitAlly(a, dm); if (e.type === 'boss' || e.type === 'brute') for (const q of G.allies) if (q !== a && Math.abs(q.x - a.x) < (e.type === 'boss' ? 95 : 45)) hitAlly(q, dm * .55); VA.audio.play('clank'); }
   }
@@ -114,7 +114,7 @@ VA.game = (() => {
     if (type === 'boss' && !o.quiet) { on.callout(VA.FOE_NAMES[kid].boss, 'approaches your walls'); VA.audio.play('horn'); }
     return e;
   }
-  function horde(n) { const m = VA.mixFor(16, G.kingdom); for (let i = 0; i < n && G.enemies.length < 330; i++) { const e = spawn(VA.pickFrom(m), { x: W + rand(20, 480), hpScale: G.war ? 1 : sandScale() }); if (G.war) { G.war.foeN++; G.war.foeHp += e.max; } } VA.audio.play('horn'); }
+  function horde(n) { const m = VA.mixFor(16, G.kingdom); for (let i = 0; i < n && G.enemies.length < 330; i++) { const e = spawn(VA.pickFrom(m), { x: W + rand(20, 480), hpScale: G.war ? foeScale() : sandScale() }); if (G.war) { G.war.foeN++; G.war.foeHp += e.max; } } VA.audio.play('horn'); }
   const sandScale = () => 1 + G.t / 300;
 
   // ---- Shooting ----
@@ -488,5 +488,5 @@ VA.game = (() => {
     if (G.running && !paused) { acc += d * G.speed; let n = 0; while (acc >= 1 / 60 && n++ < 5 * G.speed) { step(1 / 60); acc -= 1 / 60; if (!G.running) break; } if (n >= 5 * G.speed) acc = 0; }
     render(); on.hud();
   }
-  return { startWar, form, begin, command, warAllies, sumHp, deploy, armyCap, fieldCounts, on, input, render, start() { resize(); requestAnimationFrame(frame); }, resize, startWave, startSandbox, startDemo, release, ability, horde, spawnBoss: () => { const e = spawn('boss', { hpScale: G.war ? 1 : sandScale() }); if (G.war) { G.war.foeN++; G.war.foeHp += e.max; } }, step, setPaused: (v) => { paused = v; acc = 0; input.down = false; }, isPaused: () => paused, isDrag, archer, toWorld: (x, y) => ({ x: x / scale, y: y / scale }), view: () => ({ W, H, gy, scale }) };
+  return { startWar, form, begin, command, warAllies, sumHp, deploy, armyCap, fieldCounts, on, input, render, start() { resize(); requestAnimationFrame(frame); }, resize, startWave, startSandbox, startDemo, release, ability, horde, spawnBoss: () => { const e = spawn('boss', { hpScale: G.war ? foeScale() : sandScale() }); if (G.war) { G.war.foeN++; G.war.foeHp += e.max; } }, step, setPaused: (v) => { paused = v; acc = 0; input.down = false; }, isPaused: () => paused, isDrag, archer, toWorld: (x, y) => ({ x: x / scale, y: y / scale }), view: () => ({ W, H, gy, scale }) };
 })();
